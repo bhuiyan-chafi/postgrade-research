@@ -1,0 +1,59 @@
+Chafy some comments below...
+
+In general: 
+The proposal is well written and demonstrates good understanding of optical networks. However, it currently focuses more on the development of a software platform than on clearly identifying the original scientific research questions that the Ph.D. project intends to investigate. So try to better focus on possible research contributions, I see two areas:
+
+- RSBSA algorithms
+
+- AI tools for intent based optical networking
+
+Moreover, I suggest avoiding terms such as “sub-linear time”, “algorithmic breakthroughs”, “autonomous self-healing”, and “zero-touch orchestration”. These expressions may be perceived as overly strong claims at the proposal stage and could raise concerns about feasibility. A more cautious wording would strengthen the scientific credibility of the proposal while still highlighting its innovative aspects.
+
+TITLE
+
+There are too many keywords in the title; I suggest simplifying it.
+I would not mention Multi-Band and SDM in the title. Most likely, I would not mention Digital Twin either.
+A possible title could be:
+---> Intent-Driven Closed-Loop Orchestration of Optical Networks Powered by AI.
+
+SECTION 1
+
+There is too much wording, especially in Section 1. Try to divide the text into paragraphs and be less verbose.
+SDM is already a “legacy” technology. You could still mention it, but give it less importance.
+Instead, it is important to mention hollow-core fibers. You can find some information using AI tools.
+Hollow-core fibers are promising because they provide: low loss, lower latency, low non-linearity, and the possibility of bidirectional exploitation of the same fiber.
+
+
+SECTION 2
+
+Here, you introduce the concept of “restoration” out of nowhere, but orchestration is something different from restoration. Therefore, you should write that the orchestration will include both phases: provisioning and restoration. In particular, enabling restoration also requires the integration of effective telemetry or monitoring tools to identify and locate possible failures.
+
+
+SECTION 3.1
+
+Here, you write that you will develop the PLI models. This is not required. I think you should better explain that you would almost totally rely on GNPy, and that the work will mainly be based on the integration of such tools. Possible contributions to GNPy could be considered if we discover uncovered areas, such as hollow-core fibers.
+
+SECTION 3.3
+
+In the first part remove some details... we don't need to mention which strategies will be tested, we don't need to mention topologies
+Here you should generalize each of the 3 points
+1. should become Algorithms complexity and execution...
+2. Network performance analysys... such as blocking probability, resource utilization, spectrum efficiency
+
+In 3.3 I would include both provisioning and restoration time. Here, you should also mention that we have the idea of testing the orchestrators on real testbeds, either relying on existing hardware or through collaboration with existing field trials, e.g., Politecnico di Torino and University of L’Aquila.
+I mention this collaboration because we have just submitted a proposal with these universities.
+
+SECTION 3.4
+
+Year 1: less focus on modeling, since we will rely on existing models.
+Year 2: add evaluation on emulated and simulated environments.
+Year 3: add reference to possible collaboration with field trials.
+CONCLUSION
+
+Less verbose.
+BIBLIOGRAPHY
+
+A bibliography is needed.
+For example, include references for TeraFlow and GNPy.
+Include some academic references in Section 1.
+
