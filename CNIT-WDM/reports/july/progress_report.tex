@@ -1,0 +1,68 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage[left=0.75in, right=0.75in, top=0.75in, bottom=0.75in]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[colorlinks=true, linkcolor=black, citecolor=blue, urlcolor=blue]{hyperref}
+% Image and figure support
+\usepackage{graphicx}
+\graphicspath{{images/}}
+% --- ADDED FOR MINIMAL SPACING ---
+% Removes paragraph indentation and adds clean spacing between paragraphs
+\usepackage{parskip}
+
+% Tweaks section headers to have minimal spacing above/below them
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{0pt}{5pt}
+\titlespacing*{\subsection}{0pt}{0pt}{0pt}
+
+% Drops the default massive white space above the main document title
+\usepackage{titling}
+\setlength{\droptitle}{-4em} 
+% ---------------------------------
+
+\title{\large Progress Report on TeraFlowSDN OpticalController}
+\author{\small ASM Chafiullah Bhuiyan}
+\date{\small July 2026}
+
+\begin{document}
+\maketitle
+
+\section{Overview}
+This report summarizes key algorithmic contributions for Routing and Spectrum Assignment (RSA) within the TeraflowSDN OpticalController. The following sections detail four main improvements: NetworkX graph generation, path selection schemes, bitmap-based spectrum assignment, and performance evaluations.
+
+\section{Graph Generation with NetworkX}
+Recursive path computation scales poorly with parallel fibers, expanding the search space exponentially to $P^H$ for $H$ hops and $P$ parallel links per hop. To resolve this, the topology representation was redesigned using NetworkX. The algorithm first builds a multi-directed graph $G$ with (with V nodes and E edges) modeling all physical links, then collapses it into a simplified graph $G_s$ by abstracting parallel links between nodes into single logical edges. Running Dijkstra's algorithm on $G_s$ reduces the operational edge count to $E - P$. Consequently, the time complexity for computing $K$ shortest paths drops to $\mathcal{O}(KV(L + V\log V))$, making it completely independent of parallel fiber counts.During graph construction, an in-memory lookup table is built from $G$. Once a node-level path is found on $G_s$, this table is queried to instantly recover all parallel link combinations per hop without re-traversing the topology. This two-phase strategy---route on $G_s$, expand via lookup---reduces an exponential search to a linear operation while retaining full parallel link awareness for spectrum assignment.
+
+\section{Path Selection Schemes}
+After generating candidate paths on $G_s$, the algorithm provisions a route using one of three evaluated schemes. Shortest-path \textbf{first-fit (SPFF)} simply selects the first path returned by Dijkstra, offering the fastest computation. \textbf{Random-fit (SPRF)} randomly selects among the shortest paths, distributing network load to prevent persistent bottlenecks during continuous dynamic provisioning. Finally, \textbf{spectrum-check (SPSC)} evaluates real-time spectrum availability across all candidates, identifying link bottlenecks to select the route with the highest remaining capacity. While SPFF and SPRF are faster and ideal for high-throughput scenarios, SPSC minimizes blocking probability, making it the recommended choice when optimizing for network capacity.
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{shortest_path.png}
+    \caption{Shortest Path Computation}
+    \label{fig:shortest_path}
+\end{figure}
+\section{Bitmap-Based Spectrum Assignment}
+To satisfy ITU-T G.694.1 spectrum continuity and contiguity constraints, the algorithm performs per-link scanning with a highly efficient bitmap approach. Each link's spectrum state is encoded as a bitmap where each bit represents a 12.5,GHz Frequency Slot Unit (FSU), with \texttt{1} indicating a free slot and \texttt{0} indicating it is occupied.To support heterogeneous devices with varying frequency ranges (e.g., transponders vs. ROADMs), the algorithm first aligns all endpoint bitmaps to the path's maximum supported frequency range. A sequential bitwise AND operation is then executed across all hops. Locating $N_r$ contiguous \texttt{1}s in the resulting bitmap simultaneously guarantees both continuity and contiguity in a single pass. This transforms complex spectrum allocation into fast bitwise operations while natively normalizing diverse hardware capabilities.
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{hop_rsa.png}
+    \caption{Shortest Path Computation}
+    \label{fig:hop_rsa}
+\end{figure}
+\section{Performance Evaluation}
+The algorithm was benchmarked for pure computational latency (excluding inter-service delays) across Linear, NSFNET, and PANEU topologies in both single- and parallel-fiber configurations. To evaluate the impact of parallel links, we define efficiency as $\varepsilon = T_{\text{single}} / T_{\text{parallel}} \times 100$. The most complex topology, PANEU (27 nodes, 165 parallel links), achieved the highest efficiency at 91.54\%, with total execution time increasing only nominally from 6.1,s to 7.2 milliseconds. Linear and NSFNET topologies showed similar robustness, yielding efficiencies of 87.50\% (3.3 ms vs. 3.9 ms) and 83.33\% (0.0042,s vs. 0.0054,s), respectively. Crucially, PANEU's Shortest Path Computation phase increased by merely 0.03 ms when moving to the parallel configuration, proving the graph abstraction effectively insulates pathfinding from spatial complexity. Consequently, the controller sustains high dynamic throughput, handling $\sim$300 requests/second for the baseline Linear topology and 138 requests/second even in the dense PANEU parallel network.
+
+\section{Statistical Analysis}
+Dynamic traffic simulations evaluated NSFNET (14 nodes) and PANEU (27 nodes) using Poisson arrivals, a 350-FSU C-Band, and a heterogeneous traffic profile (100--400,Gbps requiring 4--6 FSUs). Comparing path selection schemes under first-fit spectrum assignment (SAFF), SPSC consistently delivered the lowest blocking probability ($P_b$). At 250 Erlangs on a single-link NSFNET, SPSC maintained $P_b < 10^{-4}$, outperforming SPFF and SPRF ($10^{-3}$ to $10^{-4}$). This stability scaled predictably: under a $3\times$ proportional load increase on a $3\times$ parallel NSFNET, SPSC sustained $P_b < 10^{-4}$. Conversely, the single-link PANEU exhibited massive capacity headroom, recording zero blocking events across 30 million requests at 250 Erlangs. Under dense $3\times$ parallel configurations, PANEU's SPSC maintained $P_b$ between $10^{-3}$ and $10^{-4}$, notably outperforming NSFNET at comparable loads.Testing also revealed that relaxing path constraints to allow an extra hop (SP+1) or utilizing random-fit spectrum allocation (SARF) degraded overall performance by inflating spectral occupancy. Consequently, SPSC combined with SAFF is the recommended configuration to strictly minimize blocking, while SPRF offers the best high-speed alternative when computational latency is the primary constraint.
+
+\section{Conclusion}
+These enhancements successfully integrate linear-time parallel routing and bitmap spectrum assignment into the TeraFlowSDN ecosystem. Ultimately, the recommended SPSC scheme maximizes capacity and maintains extremely low blocking probabilities across dense multi-fiber topologies. The work has been presented in~\href{https://icton2026.ufe.cz/en/programme/}{ICTON} conference 2026 by Prof. Alessio Giorgetti, DII, UniPi.
+\end{document}

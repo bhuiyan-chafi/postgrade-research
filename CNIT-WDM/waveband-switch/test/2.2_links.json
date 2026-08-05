@@ -1,0 +1,812 @@
+{
+  "optical_links": [
+    {
+      "name": "T1.1-MGON1",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "T1.1->MGON1"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T1.1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "1"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4101"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "1",
+        "dst_port": "4101",
+        "local_peer_port": "1",
+        "remote_peer_port": "4102",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "T1.2-MGON1",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "T1.2->MGON1"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T1.2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "2"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4103"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "2",
+        "dst_port": "4103",
+        "local_peer_port": "2",
+        "remote_peer_port": "4104",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON1-T1.1",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON1->T1.1"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4102"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T1.1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "1"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4102",
+        "dst_port": "1",
+        "local_peer_port": "4101",
+        "remote_peer_port": "1",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON1-T1.2",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON1->T1.2"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4104"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T1.2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "2"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4104",
+        "dst_port": "2",
+        "local_peer_port": "4102",
+        "remote_peer_port": "2",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON1-MGON2",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON1->MGON2"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4201"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5202"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4201",
+        "dst_port": "5202",
+        "local_peer_port": "5101",
+        "remote_peer_port": "5201",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON2-MGON1",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON2->MGON1"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5201"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5101"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "5201",
+        "dst_port": "5101",
+        "local_peer_port": "5202",
+        "remote_peer_port": "4201",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON2-MGON3",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON2->MGON3"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5203"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4101"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "5203",
+        "dst_port": "4101",
+        "local_peer_port": "5204",
+        "remote_peer_port": "4102",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON3-MGON2",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON3->MGON2"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4102"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5204"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4102",
+        "dst_port": "5204",
+        "local_peer_port": "4101",
+        "remote_peer_port": "5203",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON2-MGON3",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON2->MGON3(2)"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4201"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4103"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4201",
+        "dst_port": "4103",
+        "local_peer_port": "5101",
+        "remote_peer_port": "4104",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON3-MGON2",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON3->MGON2(2)"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4104"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5101"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4104",
+        "dst_port": "5101",
+        "local_peer_port": "4103",
+        "remote_peer_port": "4201",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON3-MGON4",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON3->MGON4"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5201"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5101"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "5201",
+        "dst_port": "5101",
+        "local_peer_port": "5202",
+        "remote_peer_port": "4201",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON4-MGON3",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON4->MGON3"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4201"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5202"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4201",
+        "dst_port": "5202",
+        "local_peer_port": "5101",
+        "remote_peer_port": "5201",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON4-MGON5",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON4->MGON5"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5201"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5202"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "5201",
+        "dst_port": "5202",
+        "local_peer_port": "5202",
+        "remote_peer_port": "5201",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON5-MGON4",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON5->MGON4"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5201"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5202"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "5201",
+        "dst_port": "5202",
+        "local_peer_port": "5202",
+        "remote_peer_port": "5201",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "T2.1-MGON4",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "T2.1->MGON4"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T2.1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "1"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4101"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "1",
+        "dst_port": "4101",
+        "local_peer_port": "1",
+        "remote_peer_port": "4102",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "T2.2-MGON4",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "T2.2->MGON4"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T2.2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "2"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4103"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "2",
+        "dst_port": "4103",
+        "local_peer_port": "2",
+        "remote_peer_port": "4104",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON4-T2.1",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON4->T2.1"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4102"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T2.1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "1"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4102",
+        "dst_port": "1",
+        "local_peer_port": "4101",
+        "remote_peer_port": "1",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON4-T2.2",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON4->T2.2"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4104"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T2.2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "2"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4104",
+        "dst_port": "2",
+        "local_peer_port": "4103",
+        "remote_peer_port": "2",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON5-MGON1",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON5->MGON1"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4102"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5202"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4102",
+        "dst_port": "5202",
+        "local_peer_port": "4101",
+        "remote_peer_port": "5201",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON1-MGON5",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON1->MGON5"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5201"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4101"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "5201",
+        "dst_port": "4101",
+        "local_peer_port": "5202",
+        "remote_peer_port": "4102",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    }
+  ]
+}
