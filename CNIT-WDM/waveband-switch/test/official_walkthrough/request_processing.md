@@ -61,3 +61,9 @@ Starting from line 1346 it checks the preferred band.
     - ***if the band has available slots:*** it uses the band to establish the lightpath.
     - ***if the band does't have available slots:*** it checks how many slots are acquired right now for the band. Then it tries to acquire up to `existing` number of slots. The function is defined in @RSA.py:extend_optical_band().
 2. ***If the band is not available (active):*** The request is a lightpath request (TP-TP), it first creates a band taking one specific band (S/C/L) and then puts the lightpath within that band. But in that case there is no separate service created for the band, but an inner service is created which could be found nested within the lightpath service.
+
+## Final Acquisition
+
+Finally the selected links and slots are booked. One interesting fact is that, the ports defined in the JSON descriptor for a waveband creation is not strictly used. The existing algorithm looks for free line ports and assigns a suitable one.
+
+The next functionality is the alien lightpath request which has been described in this [document](alien_lightpath.md).
