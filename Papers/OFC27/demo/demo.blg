@@ -1,11 +1,13 @@
-This is BibTeX, Version 0.99d (TeX Live 2022/dev/Debian)
+This is BibTeX, Version 0.99e
 Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
 The top-level auxiliary file: demo.aux
+Reallocating 'name_of_file' (item size: 1) to 10 items.
 The style file: opticajnl.bst
+Reallocating 'name_of_file' (item size: 1) to 11 items.
 Database file #1: references.bib
 You've used 3 entries,
             2613 wiz_defined-function locations,
-            601 strings with 4277 characters,
+            600 strings with 4226 characters,
 and the built_in function-call counts, 1052 in all, are:
 = -- 86
 > -- 16

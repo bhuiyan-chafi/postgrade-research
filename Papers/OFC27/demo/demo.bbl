@@ -2,15 +2,15 @@
 \newcommand{\enquote}[1]{``#1''}
 
 \bibitem{teraflow_tfs}
-Author, \enquote{Title,} {\protect\JournalTitle{IEEE Communications Magazine}}
+Author, \enquote{Title,} {\protect\JournalTitle{Tile of the reference}}
   \textbf{61}, 52--58 (2023).
 
 \bibitem{rsa_survey}
-Author, \enquote{Title,} {\protect\JournalTitle{IEEE Communications Magazine}}
+Author, \enquote{Title,} {\protect\JournalTitle{Tile of the reference}}
   \textbf{61}, 52--58 (2023).
 
 \bibitem{ofc_rsa_demo}
-D.~Author and O.~Colleague, \enquote{Title,} in \emph{Optical Fiber
-  Communication Conference (OFC),}  (2026), p. Tu3B.1.
+D.~Author and O.~Colleague, \enquote{Title,} in \emph{Tile of the reference,}
+  (2026), p. Tu3B.1.
 
 \end{thebibliography}
