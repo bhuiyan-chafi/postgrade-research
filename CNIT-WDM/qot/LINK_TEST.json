@@ -1,0 +1,45 @@
+{
+  "optical_links": [
+    {
+      "name": "T1-ORDM1",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "T1->ORDM1"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "1"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "SRG1-PP1-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "1",
+        "dst_port": "SRG1-PP1-TXRX",
+        "local_peer_port": "1",
+        "remote_peer_port": "SRG1-PP1-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    }
+  ]
+}

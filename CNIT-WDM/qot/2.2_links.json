@@ -1,0 +1,578 @@
+{
+  "optical_links": [
+    {
+      "name": "T1-ORDM1",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "T1->ORDM1"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "1"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "SRG1-PP1-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "1",
+        "dst_port": "SRG1-PP1-TXRX",
+        "local_peer_port": "1",
+        "remote_peer_port": "SRG1-PP1-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "T1-ORDM1",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "T1->ORDM1(2)"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "2"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "SRG1-PP2-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "2",
+        "dst_port": "SRG1-PP2-TXRX",
+        "local_peer_port": "2",
+        "remote_peer_port": "SRG1-PP2-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM1-ORDM2",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM1->ORDM2"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG1-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG3-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG1-TTP-TXRX",
+        "dst_port": "DEG3-TTP-TXRX",
+        "local_peer_port": "DEG1-TTP-TXRX",
+        "remote_peer_port": "DEG3-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM1-ORDM2",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM1->ORDM2(2)"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG2-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG4-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG2-TTP-TXRX",
+        "dst_port": "DEG4-TTP-TXRX",
+        "local_peer_port": "DEG2-TTP-TXRX",
+        "remote_peer_port": "DEG4-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM2-ORDM3",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM2->ORDM3"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG1-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG3-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG1-TTP-TXRX",
+        "dst_port": "DEG3-TTP-TXRX",
+        "local_peer_port": "DEG1-TTP-TXRX",
+        "remote_peer_port": "DEG3-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM2-ORDM3",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM2->ORDM3(2)"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG2-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG4-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG2-TTP-TXRX",
+        "dst_port": "DEG4-TTP-TXRX",
+        "local_peer_port": "DEG2-TTP-TXRX",
+        "remote_peer_port": "DEG4-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM3-ORDM5",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM3->ORDM5"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG1-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG3-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG1-TTP-TXRX",
+        "dst_port": "DEG3-TTP-TXRX",
+        "local_peer_port": "DEG1-TTP-TXRX",
+        "remote_peer_port": "DEG3-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM1-ORDM4",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM1->ORDM4"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM1"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG3-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG1-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG3-TTP-TXRX",
+        "dst_port": "DEG1-TTP-TXRX",
+        "local_peer_port": "DEG3-TTP-TXRX",
+        "remote_peer_port": "DEG1-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM2-ORDM3",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM2->ORDM3(2)"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG2-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG4-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG2-TTP-TXRX",
+        "dst_port": "DEG4-TTP-TXRX",
+        "local_peer_port": "DEG2-TTP-TXRX",
+        "remote_peer_port": "DEG4-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM3-ORDM5",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM3->ORDM5"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM3"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG1-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG3-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG1-TTP-TXRX",
+        "dst_port": "DEG3-TTP-TXRX",
+        "local_peer_port": "DEG1-TTP-TXRX",
+        "remote_peer_port": "DEG3-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM4-ORDM5",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM4->ORDM5"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG2-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG4-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG2-TTP-TXRX",
+        "dst_port": "DEG4-TTP-TXRX",
+        "local_peer_port": "DEG2-TTP-TXRX",
+        "remote_peer_port": "DEG4-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM4-ORDM5",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM4->ORDM5(2)"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG3-TTP-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "DEG1-TTP-TXRX"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 100,
+        "src_port": "DEG3-TTP-TXRX",
+        "dst_port": "DEG1-TTP-TXRX",
+        "local_peer_port": "DEG3-TTP-TXRX",
+        "remote_peer_port": "DEG1-TTP-TXRX",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM5-T2",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM5->T2"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "SRG1-PP1-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "1"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "SRG1-PP1-TXRX",
+        "dst_port": "1",
+        "local_peer_port": "SRG1-PP1-TXRX",
+        "remote_peer_port": "1",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "ORDM5-T2",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "ORDM5(2)->T2"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "ORDM5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "SRG1-PP2-TXRX"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "T2"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "2"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "SRG1-PP2-TXRX",
+        "dst_port": "2",
+        "local_peer_port": "SRG1-PP2-TXRX",
+        "remote_peer_port": "2",
+        "used": false,
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    }
+  ]
+}

@@ -3,7 +3,7 @@
     {
       "device_id": {
         "device_uuid": {
-          "uuid": "T1.1"
+          "uuid": "T1"
         }
       },
       "device_type": "optical-transponder",
@@ -16,7 +16,7 @@
             "action": 1,
             "custom": {
               "resource_key": "_connect/address",
-              "resource_value": "10.100.102.1"
+              "resource_value": "10.10.102.1"
             }
           },
           {

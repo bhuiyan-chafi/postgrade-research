@@ -565,6 +565,86 @@
       }
     },
     {
+      "name": "MGON4-MGON5",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON4->MGON5(2)"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4102"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5204"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "4102",
+        "dst_port": "5204",
+        "local_peer_port": "4101",
+        "remote_peer_port": "5203",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
+      "name": "MGON5-MGON4",
+      "link_id": {
+        "link_uuid": {
+          "uuid": "MGON5->MGON4(2)"
+        }
+      },
+      "link_endpoint_ids": [
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON5"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "5203"
+          }
+        },
+        {
+          "device_id": {
+            "device_uuid": {
+              "uuid": "MGON4"
+            }
+          },
+          "endpoint_uuid": {
+            "uuid": "4101"
+          }
+        }
+      ],
+      "optical_details": {
+        "length": 0,
+        "src_port": "5203",
+        "dst_port": "4101",
+        "local_peer_port": "5204",
+        "remote_peer_port": "4102",
+        "c_slots": { "1": 1 },
+        "l_slots": { "101": 1 },
+        "s_slots": { "501": 1 }
+      }
+    },
+    {
       "name": "T2-MGON4",
       "link_id": {
         "link_uuid": {
@@ -841,7 +921,7 @@
         "length": 0,
         "src_port": "4",
         "dst_port": "4103",
-        "local_peer_port": "3",
+        "local_peer_port": "4",
         "remote_peer_port": "4104",
         "c_slots": { "1": 1 },
         "l_slots": { "101": 1 },

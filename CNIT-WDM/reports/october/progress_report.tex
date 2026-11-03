@@ -36,47 +36,57 @@
 \maketitle
 
 \section{Overview}
-This report summarizes key algorithmic and graphical contributions for Routing and Spectrum Assignment (RSA) within the TeraflowSDN OpticalController. The following sections detail all the main improvements: graph caching, improved path selection, extendable bitmap-based spectrum assignment, unified algorithm for all functions, and performance evaluations.
+This report summarizes the key algorithmic and UI contributions to the TeraflowSDN OpticalController. The following sections detail all the main improvements on the controller:
+
+\begin{itemize}
+    \item \textbf{Graph Caching}: At the initialization phase, the controller pre-calculates spectrum availability into simple bitmasks and then builds an in-memory lookup table. It allows it to check both physical links and available frequencies indexes in ($\mathcal{O}(1)$) without traversing the network graph again.
+    \item \textbf{Path Selection}: To avoid early congestion, the algorithm checks all parallel links across both the shortest paths with one extra hop and highest number of available spectrum.
+    \item \textbf{Spectrum Assignment}: Spectrum assignment phase uses bitwise (each frequency slot unit is 1-bit) operations on integer bitmasks to find continuous and contiguous slots. The modular design makes it easy to add new frequency bands or disable unsupported hardware ranges without modifying the core algorithm.
+    \item \textbf{Algorithmic Unification \& Performance Evaluation}: The algorithm is now able to handle all the standard functionalities of the controller, such as lightpaths, ROADM wavebands, fractional media-channels, and alien super-channels establishment. As for the performance evaluation, the benchmarks show faster startup initialization (down to 21.13 ms) and only a ~33 ms increase in total setup time (222.72 ms)—a small, tradeoff for checking extra hops, parallel fibers, and spectrum bottlenecks to prevent blocking.
+\end{itemize}
 
 \section{Graph caching to enable O(1) access}
-To achieve deterministic $\mathcal{O}(1)$ query performance across multi-fiber topologies, the topology initialization was extended to unify graph connectivity with link-level spectrum caching. During controller startup, \texttt{initGraphNetworkX} constructs an in-memory hash table. Instead of decoupling topology structure from spectrum records, each cache entry maintains a direct object reference to the underlying physical link dictionary. During this single graph-generation phase, the 1,672 flexible-grid spectrum slots across C-, L-, and S-bands are pre-computed into arbitrary-precision integer bitmasks (\texttt{bitmap}, \texttt{c\_bitmap}, \texttt{l\_bitmap}, \texttt{s\_bitmap}) and stamped directly into each link's cached metadata. Because the lookup table retains live object references, both physical port interconnections and complete spectrum states are instantly accessible in $\mathcal{O}(1)$ time without re-traversing the graph or repeatedly parsing raw slot dictionaries.
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.9\textwidth]{s2_1.png}
-    \caption{Graph Cache to Enable O(1) Access}
-    \label{fig:graph_cache}
-\end{figure}
+To achieve deterministic $\mathcal{O}(1)$ query performance across multi-fiber topologies, the initialization phase was extended to unify graph connectivity with link-level spectrum caching. During controller startup, \texttt{initGraphNetworkX} constructs an in-memory hash table. Instead of decoupling the topology structure, each cache entry maintains a direct object reference to the underlying physical link dictionary. During this single graph-generation phase, the 1,672 flexible-grid spectrum slots across C-, L-, and S-bands are pre-computed into arbitrary-precision integer bitmasks (\texttt{bitmap}, \texttt{c\_bitmap}, \texttt{l\_bitmap}, \texttt{s\_bitmap}) and stamped directly into each link's cached metadata. Because the lookup table retains live object references, both physical port interconnections and complete spectrum states are instantly accessible in $\mathcal{O}(1)$ time without re-traversing the graph or repeatedly parsing raw slot dictionaries.
 \section{Spectrum Status Aware Path Computation}
 To prevent premature path blocking, candidate route discovery expands beyond minimum-hop paths ($H_{\min}$) to include other candidate paths up to one additional hop ($H_{\min} + 1$). Each candidate node sequence is subsequently expanded across all physical parallel fibers via the in-memory lookup table. The routing engine then evaluates end-to-end spectrum availability across every parallel candidate, selecting the path with the lowest bottleneck (highest available continuous spectrum capacity) while favoring minimum-hop routes in the event of ties.
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.9\textwidth]{s3_1.png}
-    \caption{Path Computation Phase}
-    \label{fig:shortest_path}
+    \includegraphics[width=0.4\textwidth]{optical-links.png}
+    \caption{Spectrum status aware physical link information}
+    \label{fig:optical-links}
 \end{figure}
 \section{Extendable Bitmap-Based Spectrum Assignment}
 The spectrum assignment phase uses a modular bitmap architecture where each fiber link's spectrum availability is represented as an integer bitmask. This allows continuous and contiguous slot discovery across multiple hops to be solved using fast bitwise operations, replacing slow dictionary searches. While the current deployment operates over the S-, C-, and L-bands across 1,672 flexible-grid slots (at 12.5 GHz width), the entire pipeline is designed to be band-agnostic. New transmission windows (such as O-band or E-band) can be integrated simply by registering their slot counts and base frequencies in the helper functions(OpticalBands, BaseFrequency, and NumberOfSlots), requiring zero modifications to the core RSA logic. In addition, this modular abstraction allows to selectively disable specific bands or frequency ranges to respect physical hardware constraints when certain transponders or optical amplifiers do not support multi-band transmission. This makes our spectrum assignment both computationally fast and easily adaptable to future optical hardware.
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.9\textwidth]{s4_1.png}
-    \caption{Spectrum Assignment}
-    \label{fig:Spectrum Assignment Phase}
-\end{figure}
-\section{Unified Algorithm for All}
-Previously, efficient bitmask allocation was confined to standard point-to-point
-lightpaths (wavelength assignment), while wavebands and sub-channels used the
-previous algorithm. All functions are now unified in a single RSA engine that
-seamlessly handles coarse ROADM-to-ROADM wavebands, fractional client
-media-channels within wavebands, and external alien super-channels.
+\section{Unified Algorithm}
+Previously, efficient bitmask allocation was confined to standard point-to-point lightpaths (wavelength assignment), while wavebands and sub-channels used the previous algorithm. All functions are now unified in a single RSA engine that seamlessly handles coarse ROADM-to-ROADM wavebands, fractional client media-channels within wavebands, and external alien super-channels.
 \section{Performance Evaluation}
 The performance was evaluated by taking the execution time of each pipeline stage on an Intel Xeon testbed, comparing the previous heuristic with the new one. Graph initialization, a one-time startup cost, improved from 30.28 ms to 21.13 ms while pre-caching the topology and bitmasks for $\mathcal{O}(1)$ access. Path computation increased slightly from 0.13 ms to 3.49 ms; this is an intentional tradeoff, as the engine now explores shortest paths plus one additional hop ($H_{\min} + 1$), expands all physical parallel fibers, and evaluates bottleneck spectrum states to prevent blocking. The total end-to-end lightpath setup rose to 222.72 ms (from 189.91 ms), but it gains additional functionalities with that 30ms increase.
+\begin{table}[htbp]
+    \centering
+    \caption{Execution Time Comparison}
+    \label{tab:basic_table}
+    \begin{tabular}{|l|c|r|l|}
+        \hline
+        \textbf{Feature}       & \textbf{Previous Value (ms)} & \textbf{Current Value (ms)} & \textbf{Note}           \\ \hline
+        Graph Initialization   & 30.28                        & 21.13                       & $\mathcal{O}(1)$ access \\ \hline
+        Path Computation       & 0.13                         & 3.49                        & additional benefits     \\ \hline
+        Spectrum Assig. + gRPC & 189.09                       & 189.2                       & modularity              \\ \hline
+        Total (lightpath)      & 189.91                       & 222.72                      & 32 ms (additional)      \\ \hline
+    \end{tabular}
+\end{table}
 \section{Graphical Enhancements}
 The WebUI has been modernized across optical links, wavebands, and error reporting to replace raw data dumps with intuitive visual dashboards. The link and waveband views now feature categorized filters, capacity progress bars, and interactive color-coded spectrum grids that display exact slot frequencies. Additionally, the alert system was redesigned to replace unreadable gRPC traceback dumps with elegant, human-readable notification cards that pinpoint failing entities and root causes.
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.4\textwidth]{light-path.png}
+    \caption{Successful lightpath establishment}
+    \label{fig:lightpath-establishment}
+\end{figure}
 \section{Evaluating QoT using GNPy}
 To validate physical-layer feasibility, we evaluated Quality of Transmission (QoT) on our computed paths using the open-source GNPy optical simulation library. After the algorithm determines candidate paths and selects the target route, the path is passed to GNPy for physical-layer analysis. Because GNPy requires detailed equipment and physical parameters not natively formatted in TeraFlowSDN, we designed an intermediate topology-augmentation layer that translates the TeraFlow topology into a GNPy-compliant model. Using this layer, GNPy assesses signal feasibility and determines the most suitable operational mode (e.g., optimal modulation format and power settings) to guarantee reliable transmission. Finally, defining the permanent architectural integration of GNPy within the TeraFlowSDN microservice ecosystem remains an active design discussion, as multiple integration approaches are currently being considered.
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.9\textwidth]{s8_1.png}
+    \includegraphics[width=1\textwidth]{s8_1.png}
     \caption{Evaluating Quality of Transmission}
     \label{fig:ev_qot}
 \end{figure}
