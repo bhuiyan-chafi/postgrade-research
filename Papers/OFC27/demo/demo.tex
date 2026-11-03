@@ -1,0 +1,123 @@
+\documentclass[letterpaper,10pt]{article}
+%% Optica meetings and conferences style file
+\usepackage{opticameet3}
+
+%% Package imports
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[colorlinks=true,bookmarks=false,citecolor=blue,urlcolor=blue]{hyperref}
+
+%% Author mark macro
+\newcommand\authormark[1]{\textsuperscript{#1}}
+
+%% Bibliography formatting helper
+\let\OLDthebibliography\thebibliography%
+\renewcommand\thebibliography[1]{
+  \OLDthebibliography{#1}
+  \setlength{\parskip}{0pt}
+  \setlength{\itemsep}{0pt plus 0.3ex}
+}
+
+\begin{document}
+
+\title{Title of the Paper}
+
+\author{Author,\authormark{1,*} Co-Author Name,\authormark{1} and Co-Author\authormark{1}}
+
+\address{\authormark{1} Affiliations}
+
+\email{\authormark{*}author@example.com}
+
+\maketitle
+
+\begin{abstract}
+  A heuristic approach has been adopted to optimize the RSA algorithm in TeraFlowSDN optical controller. The algorithm efficiently performs path computation considering parallel links and multi-band frequencies. It also supports multiple optical network functions such as end to end optical circuit provisioning, waveband switching and alien super-channels. The application has been tested with emulated openconfig transponders, augmented openconfig multi-granular nodes, and openroadm ROADM nodex.
+\end{abstract}
+
+\vspace{0.5em}
+
+%% ====================================================================
+%% Section 1: Introduction
+%% ====================================================================
+\section{Introduction}
+Over the past years TeraFlowSDN has been emerged as a standard solution to modern software defined networks. The controller is an open source cloud-native microservice based application that is able to perform large number of network functions. The modular architecture gives the ability to deploy each network service independently, and the communication among these services are conducted by a custom open interface based on Google Remote Procedure Call (gRPC). The controller is considered for use-cases such as: layer-3 networks, secure traffic management, optical transport network and security. The optical controller provides support for SDM through parallel links, end to end optical circuit switching, and optical as a service through waveband switching and alien super-channels. However, there was an open scope for improvement to the RSA approach in the controller.
+
+In this paper, we designed and demonstrated an improved algorithmic approach to the RSA in the controller. The heuristic approach provides faster access to the topological inventory, path computation considering parallel links and multi-band spectrum, efficient spectrum assignment technique based on ITU standards, and support to all optical network functionalities. The final decision is then translated into device configurations which sent to the emulated devices through controller's SBI. The device configuration is performed through NETCONF, OpenROADM and augmented OpenConfig YANG data models. The connectivity orchestration of the optical functions based on the algorithm are demonstrated.
+
+
+%% ====================================================================
+%% Section 2: Network functions in TFS-OC
+%% ====================================================================
+\section{Network Functions in TFS-OC}
+Over the past few years TFS optical controller has been enriched with several next generation optical network functionalities. Functionalities such as end to end wavelength provisioning and restoration, waveband assignment between multi-granular nodes, optical as a services through alien super channels, etc. All of these functionalities were developed based on a unique RSA algorithm consisting of dijkstra shortest path calculation and dictionary based spectrum assignment.
+\subsection{Wavelength Assignment}
+% - Wavelength assignment mechanisms and constraints
+For the wavelength assignment, the algorithm finds shortest path from a pre-generated graph using the topological information provided by the json descriptor. The algorithm successfully identifies parallel links and considers the final one between two nodes, and computes the final path from the final generated network graph. Once the final path has been chosen, required slots are computed as a set and then checked for availability through the path. Upon a successful allocation, the end to end wavelength provisioning is complete and the decision is sent to the devices through SBI.
+\subsection{Waveband Assignment}
+% - Waveband assignment across multi-granular optical switching
+The same approach is also taken for the waveband assignment. The acquired slots are marked as allocated for the global knowledge but a local record is kept for each wavelength that propagates through the wavebands. The augmented openconfig model later stores the operating min-max frequencies of the band.
+\subsection{Alien Super-Channel Provisioning}
+% - Provisioning and spectrum management for alien super-channels
+Alien super channels are propagated through each specific port of a serving waveband. This enables the functionality optical as a service. In this case we only consider the FSUs it requires within the band. No end to end path computation is required in this case, only spectrum assignment is performed within the band.
+\subsection{Re-provisioning and Restoration}
+% - Dynamic re-provisioning and fast failure restoration
+**The re-provisioning and fast failure restoration is done via.....**.
+\subsection{Limitations in Current Approach and Our Contributions}
+The scope of this demo was in the core algorithm. Current solution successfully identifies the parallel links but the spectral capacity of each individual link were not explored for path computation. And the spectrum assignment was done based dictionary based values where each item of the dictionary represents one FSU. To find continuous and contiguous slots the algorithm periodically checks each link in the path and then each slots of the contiguous slots for availability. On top of that, the network graph and link details were evaluated for each request recursively. In our current approach we are creating a graph cache with all topological details which provides faster access to path computation and network assignment. The path computation identifies each individual paths formed by parallel links and then computes their spectral capacity which increases the probability of a successful propagation. By caching the initial spectral capacity of each links, a bitmap is later generated to compute the final available slots in a single loop. From the final bitmap the algorithm can easily find the required slots in one run. The algorithm is then evaluated with all the functionalities to verify accurate results.
+
+
+%% ====================================================================
+%% Section 3: The Heuristic Approach
+%% ====================================================================
+\section{The Heuristic Approach}
+The heuristic is basically a pipeline of four different steps. In the initial phase we feed the whole topology to the TFS context, which is stored in a database and later used chronologically during the graph generation step.
+\subsection{Graph Generation}
+% - Graph representation of multi-degree optical nodes and link states
+When the controller runs for the first time and receives a request (wavelength or waveband), it loads the link level information and generates a graph using networkX. Along with the graph we also generate a list of tuple consisting of the following items: source, destination, source-port, destination-port, local peer-port, remote peer-port, and total number of 12.5GHz flex-grid slots. For our demo we considered S,C and L bands and a total of 1672 slots. Later a 1672 bit wide bitmap is generated per link to enable bitmap cache for spectrum assignment phase. These information are combined all together and stored as a cache which is periodically updated after each operation.
+\subsection{Path Computation Considering Spectrum Status and Parallel Links}
+% - Spectrum-aware path routing heuristic accounting for parallel fiber links
+Once the graph cache is built, the next phase is to send the source and destination to the networkX graph. NetworkX computes the shortest path available from source to destination and total hops involved in the path. To increase more possibilities the algorithm considers one additional hop and computes all candidate node paths within that hop count. Following the candidate node path computation, the algorithm sends each path for parallel path expansion. Within the parallel expansion phase the algorithm also performs a bitmap based AND operation among each link of a candidate path. First, it loads the local bitmaps of each link and then intersects one with the other periodically. This operation generates a final bitmap with all the used slots marked as 0 and free ons as 1. It also ensures the continuity and contiguity constraint of the wavelength/waveband assignment. For the final path selection, we considered the path with less bottleneck (has the most free slots).
+\subsection{Spectrum Assignment}
+% - Spectrum allocation rules (e.g., First-Fit, contiguous slot assignment)
+Following the path computation, the algorithm checks the resulting bitmap to find the starting index starting from the lower frequency indices (L band if not band specific). Once the starting index is determined, required slots are checked for final availability. If the check is successful, the service is provisioned and series of operations are performed. The decision is translated to send to the devices through SBI, the local cache is updated with latest results and the global database is updated through TFS context.
+% Flowchart / Architecture Figure placeholder
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.6\linewidth]{figures/algo.pdf}
+  \caption{Flowchart of the proposed heuristic RSA approach integrated into the TFS-OC.}
+  \label{fig:flowchart}
+\end{figure}
+
+
+%% ====================================================================
+%% Section 4: Experimental Results / Demonstration
+%% ====================================================================
+\section{Experimental Results}
+The algorithm is tested by setting up a demo using two transponders and 5 multi-granular nodes. For parallel demonstration, variable number of parallel links are introduced among several nodes.
+\subsection{Topology and Demonstration Setup}
+The transponders (T1, T2), MGONs (MGONX) are emulated with openconfig yang models and the request are sent to controller as JSON based TFS descriptors. Several operations between the transponders and MGONs are tested.
+
+\subsection{Wavelength, Waveband, and Super-Channel Evaluation}
+For the wavelength assignment a lightpath request is sent from T1-T2 of 800Gbps and no band specification, while the waveband request is sent from MGON1 to MGON4 of 6000GHz of spectrum. The alien super-channel is evaluated within the waveband specified in the second request.
+\subsection{Execution Time Analysis}
+The algorithm generates the networkX graph and complete graph cache within 22 milliseconds, and the path computation for the wavelength assignment takes 190ms. The waveband assignment takes around 122ms and alien super channel only requires 10ms for the spectrum assignment.
+
+%% ====================================================================
+%% Section 5: Conclusion
+%% ====================================================================
+\section{Conclusion}
+% - Summary of demonstrated heuristic RSA capabilities in TFS-OC
+% - Outlook for future open optical network control
+
+
+%% ====================================================================
+%% References
+%% ====================================================================
+\nocite{*}
+\bibliographystyle{opticajnl}
+\bibliography{references}
+
+\end{document}

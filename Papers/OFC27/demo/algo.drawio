@@ -1,0 +1,92 @@
+<mxfile host="Electron">
+  <diagram name="Page-1" id="V1icKijXYYMMRPWiNPSW">
+    <mxGraphModel dx="555" dy="368" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-3" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-2" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-1" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;fontFamily=Verdana;fontSize=9;fontStyle=1" value="Topology" vertex="1">
+          <mxGeometry height="40" width="80" x="360" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-5" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-4" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-7" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-6" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-2" parent="1" style="whiteSpace=wrap;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" value="Devices, Links" vertex="1">
+          <mxGeometry height="40" width="80" x="360" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-9" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-8" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-11" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-10" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-4" parent="1" style="whiteSpace=wrap;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" value="NetworkX&lt;div&gt;Graph&lt;/div&gt;" vertex="1">
+          <mxGeometry height="40" width="80" x="360" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-6" parent="1" style="whiteSpace=wrap;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" value="Graph Cache (devices, links, spectrum availability)" vertex="1">
+          <mxGeometry height="40" width="120" x="220" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-8" parent="1" style="whiteSpace=wrap;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" value="Shortest path hop count" vertex="1">
+          <mxGeometry height="40" width="80" x="470" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-14" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-13" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-10" parent="1" style="whiteSpace=wrap;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" value="Compute candidate node paths" vertex="1">
+          <mxGeometry height="40" width="80" x="360" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-12" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-8" style="endArrow=classic;html=1;rounded=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;edgeStyle=orthogonalEdgeStyle;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-10" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="470" y="340" as="sourcePoint" />
+            <mxPoint x="520" y="290" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-19" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-18" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-13" parent="1" style="whiteSpace=wrap;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" value="Parallel path expansion with bitmap intersection" vertex="1">
+          <mxGeometry height="40" width="160" x="320" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-15" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-6" style="endArrow=classic;html=1;rounded=1;exitX=0.463;exitY=1.004;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;edgeStyle=orthogonalEdgeStyle;exitPerimeter=0;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-13" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="580" y="300" as="sourcePoint" />
+            <mxPoint x="500" y="360" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-21" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-18" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-20" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-25" connectable="0" parent="ULgiaw7kDl5-P_dsq1Fr-21" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontFamily=Verdana;fontSize=9;fontStyle=1" value="True" vertex="1">
+          <mxGeometry relative="1" x="-0.2016" y="-2" as="geometry">
+            <mxPoint x="-11" y="-6" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-23" edge="1" parent="1" source="ULgiaw7kDl5-P_dsq1Fr-18" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Verdana;fontSize=9;fontStyle=1" target="ULgiaw7kDl5-P_dsq1Fr-22" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-18" parent="1" style="rhombus;whiteSpace=wrap;html=1;shapeInside=1;fontSize=9;fontFamily=Verdana;fontStyle=1;" value="&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;N&lt;sub&gt;A&lt;/sub&gt;&amp;nbsp;&amp;gt; N&lt;sub&gt;R&amp;nbsp;&lt;/sub&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="80" width="80" x="360" y="340" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-20" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;fontSize=9;fontFamily=Verdana;fontStyle=1;" value="&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;Provision&lt;/div&gt;" vertex="1">
+          <mxGeometry height="60" width="60" x="470" y="350" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-22" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;fontSize=9;fontFamily=Verdana;fontStyle=1;" value="&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;Refuse&lt;/div&gt;" vertex="1">
+          <mxGeometry height="60" width="60" x="270" y="350" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-24" parent="1" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;fontFamily=Verdana;fontSize=9;fontStyle=1" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;Legends&lt;/h1&gt;&lt;p&gt;&lt;/p&gt;&lt;ul&gt;&lt;li&gt;NA = number of available slots&lt;/li&gt;&lt;li&gt;NR = number of required slots&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;/p&gt;" vertex="1">
+          <mxGeometry height="120" width="180" x="450" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ULgiaw7kDl5-P_dsq1Fr-26" connectable="0" parent="1" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontFamily=Verdana;fontSize=9;fontStyle=1" value="False" vertex="1">
+          <mxGeometry x="353" y="374" as="geometry">
+            <mxPoint x="-4" y="-2" as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
