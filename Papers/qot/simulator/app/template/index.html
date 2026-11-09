@@ -1,0 +1,278 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard — Optical Network Simulator{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h2 class="h4 mb-1 font-monospace fw-bold">Network Topology & Simulator State</h2>
+                <p class="text-muted small mb-0">Topology inventory and spectrum bitmap state across the London–Paris optical corridor.</p>
+            </div>
+            <div>
+                <a href="/" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if not health.healthy %}
+<div class="alert alert-danger d-flex align-items-center mb-4" role="alert">
+    <i class="bi bi-exclamation-triangle-fill fs-4 me-3"></i>
+    <div>
+        <strong>Database Connection Error:</strong> {{ health.error }}
+        <div class="small">Ensure the PostgreSQL container is running via <code>docker compose up -d</code>.</div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Stats Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="card stat-card p-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small text-uppercase fw-bold">Optical Devices</div>
+                    <div class="fs-3 fw-bold text-dark">{{ stats.devices_count }}</div>
+                    <div class="small text-muted">2 Transponders, 2 ROADMs</div>
+                </div>
+                <div class="bg-primary-subtle text-primary p-3 rounded-circle fs-4">
+                    <i class="bi bi-router"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="card stat-card p-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small text-uppercase fw-bold">Device Endpoints</div>
+                    <div class="fs-3 fw-bold text-dark">{{ stats.endpoints_count }}</div>
+                    <div class="small text-muted">64 OCH, 6 OMS Ports</div>
+                </div>
+                <div class="bg-success-subtle text-success p-3 rounded-circle fs-4">
+                    <i class="bi bi-ethernet"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="card stat-card p-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small text-uppercase fw-bold">Total Links</div>
+                    <div class="fs-3 fw-bold text-dark">{{ stats.links_count }}</div>
+                    <div class="small text-muted">{{ stats.och_links_count }} OCH, {{ stats.oms_links_count }} OMS Parallel</div>
+                </div>
+                <div class="bg-warning-subtle text-warning p-3 rounded-circle fs-4">
+                    <i class="bi bi-bezier2"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="card stat-card p-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small text-uppercase fw-bold">Spectrum Band</div>
+                    <div class="fs-3 fw-bold text-dark">4.8 THz</div>
+                    <div class="small text-muted">384 FSUs @ 12.5 GHz (C-Band)</div>
+                </div>
+                <div class="bg-info-subtle text-info p-3 rounded-circle fs-4">
+                    <i class="bi bi-activity"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Topology Overview Card -->
+<div class="card mb-4">
+    <div class="card-header bg-white py-3">
+        <h5 class="card-title mb-0 fs-6 fw-bold text-uppercase text-secondary">
+            <i class="bi bi-diagram-3 me-2"></i>Optical Topology Architecture
+        </h5>
+    </div>
+    <div class="card-body">
+        <div class="row text-center align-items-center py-2">
+            <div class="col-md-3 mb-3 mb-md-0">
+                <div class="p-3 border rounded-3 bg-light">
+                    <span class="badge bg-primary mb-2">Transponder (T1)</span>
+                    <h6 class="fw-bold mb-1">pop-london</h6>
+                    <div class="small text-muted">16 Line Ports (client-1..16)</div>
+                    <div class="badge bg-secondary mt-2">custom</div>
+                </div>
+            </div>
+            <div class="col-md-1 d-none d-md-block text-muted">
+                <div class="small fw-bold">16x OCH</div>
+                <i class="bi bi-arrow-left-right fs-4 text-primary"></i>
+            </div>
+            <div class="col-md-2 mb-3 mb-md-0">
+                <div class="p-3 border rounded-3 bg-light">
+                    <span class="badge bg-dark mb-2">ROADM (R1)</span>
+                    <h6 class="fw-bold mb-1">london</h6>
+                    <div class="small text-muted">16 OCH + 3 OMS Ports</div>
+                    <div class="badge bg-secondary mt-2">SRG + 3 Degrees</div>
+                </div>
+            </div>
+            <div class="col-md-2 d-none d-md-block text-muted">
+                <div class="small fw-bold text-warning">3x Parallel OMS</div>
+                <div class="small text-muted">Distance: 626 km</div>
+                <i class="bi bi-arrow-left-right fs-3 text-warning"></i>
+            </div>
+            <div class="col-md-2 mb-3 mb-md-0">
+                <div class="p-3 border rounded-3 bg-light">
+                    <span class="badge bg-dark mb-2">ROADM (R2)</span>
+                    <h6 class="fw-bold mb-1">paris</h6>
+                    <div class="small text-muted">16 OCH + 3 OMS Ports</div>
+                    <div class="badge bg-secondary mt-2">SRG + 3 Degrees</div>
+                </div>
+            </div>
+            <div class="col-md-1 d-none d-md-block text-muted">
+                <div class="small fw-bold">16x OCH</div>
+                <i class="bi bi-arrow-left-right fs-4 text-primary"></i>
+            </div>
+            <div class="col-md-3 col-xl-1 mb-3 mb-md-0">
+                <div class="p-3 border rounded-3 bg-light">
+                    <span class="badge bg-primary mb-2">Transponder (T2)</span>
+                    <h6 class="fw-bold mb-1">pop-paris</h6>
+                    <div class="small text-muted">16 Line Ports</div>
+                    <div class="badge bg-secondary mt-2">custom</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Devices Table -->
+<div class="card mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <h5 class="card-title mb-0 fs-6 fw-bold text-uppercase text-secondary">
+            <i class="bi bi-cpu me-2"></i>Provisioned Devices ({{ devices|length }})
+        </h5>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Device Name</th>
+                    <th>Type</th>
+                    <th>Model</th>
+                    <th>OCH Ports</th>
+                    <th>OMS Ports</th>
+                    <th>Total Endpoints</th>
+                    <th>UUID</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for d in devices %}
+                <tr>
+                    <td class="fw-bold">{{ d.name }}</td>
+                    <td>
+                        {% if d.type == 'optical-transponder' %}
+                            <span class="badge bg-primary-subtle text-primary">optical-transponder</span>
+                        {% else %}
+                            <span class="badge bg-dark-subtle text-dark">optical-roadm</span>
+                        {% endif %}
+                    </td>
+                    <td><code>{{ d.model }}</code></td>
+                    <td><span class="badge badge-och">{{ d.och_count }}</span></td>
+                    <td><span class="badge badge-oms">{{ d.oms_count }}</span></td>
+                    <td><strong>{{ d.total_endpoints }}</strong></td>
+                    <td><small class="text-muted font-monospace">{{ d.uuid }}</small></td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center py-4 text-muted">No devices found in database.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Links Table -->
+<div class="card">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <h5 class="card-title mb-0 fs-6 fw-bold text-uppercase text-secondary">
+            <i class="bi bi-bezier2 me-2"></i>Optical Links & Spectrum Status ({{ links|length }})
+        </h5>
+        <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-secondary" onclick="filterLinks('all')">All</button>
+            <button class="btn btn-sm btn-outline-warning" onclick="filterLinks('oms')">OMS Parallel (3)</button>
+            <button class="btn btn-sm btn-outline-primary" onclick="filterLinks('och')">OCH Links (32)</button>
+        </div>
+    </div>
+    <div class="table-responsive" style="max-height: 500px;">
+        <table class="table table-hover align-middle mb-0" id="linksTable">
+            <thead class="table-light sticky-top">
+                <tr>
+                    <th>Link Name</th>
+                    <th>Type</th>
+                    <th>Length</th>
+                    <th>Source (Device:Port)</th>
+                    <th>Destination (Device:Port)</th>
+                    <th>Available FSUs</th>
+                    <th>Occupancy</th>
+                    <th>UUID</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for l in links %}
+                <tr class="link-row" data-type="{{ l.link_type }}">
+                    <td class="fw-bold">{{ l.name }}</td>
+                    <td>
+                        {% if l.link_type == 'oms' %}
+                            <span class="badge bg-warning text-dark"><i class="bi bi-broadcast me-1"></i>OMS</span>
+                        {% else %}
+                            <span class="badge bg-primary"><i class="bi bi-bezier me-1"></i>OCH</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="badge bg-secondary-subtle text-secondary">{{ l.length }} km</span>
+                    </td>
+                    <td>
+                        <strong>{{ l.src_device }}</strong>:<code>{{ l.src_endpoint }}</code>
+                    </td>
+                    <td>
+                        <strong>{{ l.dst_device }}</strong>:<code>{{ l.dst_endpoint }}</code>
+                    </td>
+                    <td>
+                        <span class="badge bg-success-subtle text-success">{{ l.available_fsus }} / {{ l.total_fsus }} FSUs</span>
+                    </td>
+                    <td style="min-width: 140px;">
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="progress flex-grow-1" style="height: 6px;">
+                                <div class="progress-bar bg-primary" role="progressbar" style="width: {{ l.occupancy_pct }}%;"></div>
+                            </div>
+                            <span class="small text-muted">{{ l.occupancy_pct }}%</span>
+                        </div>
+                    </td>
+                    <td><small class="text-muted font-monospace">{{ l.uuid }}</small></td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="text-center py-4 text-muted">No links found in database.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function filterLinks(type) {
+    const rows = document.querySelectorAll('.link-row');
+    rows.forEach(r => {
+        if (type === 'all' || r.getAttribute('data-type') === type) {
+            r.style.display = '';
+        } else {
+            r.style.display = 'none';
+        }
+    });
+}
+</script>
+{% endblock %}

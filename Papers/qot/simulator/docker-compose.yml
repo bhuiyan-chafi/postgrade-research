@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: qot_paper_db
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-qot_paper}
+      POSTGRES_USER: ${POSTGRES_USER:-qot_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qot_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - ./sql:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-qot_user} -d ${POSTGRES_DB:-qot_paper}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: qot_paper_app
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST:-db}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-qot_paper}
+      POSTGRES_USER: ${POSTGRES_USER:-qot_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qot_password}
+      FLASK_DEBUG: ${FLASK_DEBUG:-1}
+    ports:
+      - "${APP_PORT:-5000}:5000"
+    volumes:
+      - ./app:/app/app
+      - ./gnpy:/app/gnpy
+
+volumes:
+  pgdata:
