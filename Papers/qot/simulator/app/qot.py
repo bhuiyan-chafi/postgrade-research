@@ -62,7 +62,33 @@ MODE_DESCRIPTIONS = {
     "mode 4": {"bit_rate_gbps": 200.0, "baud_rate_gbaud": 66.0, "format": "DP-QPSK", "min_osnr_db": 15.0, "m_slots": 7},
     "mode 5": {"bit_rate_gbps": 400.0, "baud_rate_gbaud": 66.0, "format": "DP-16QAM", "min_osnr_db": 18.0, "m_slots": 7},
     "mode 6": {"bit_rate_gbps": 800.0, "baud_rate_gbaud": 96.0, "format": "DP-32QAM", "min_osnr_db": 22.0, "m_slots": 9},
+    "mode 7": {"bit_rate_gbps": 300.0, "baud_rate_gbaud": 66.0, "format": "DP-8QAM", "min_osnr_db": 17.0, "m_slots": 7},
+    "mode 8": {"bit_rate_gbps": 500.0, "baud_rate_gbaud": 66.0, "format": "DP-32QAM", "min_osnr_db": 21.0, "m_slots": 7},
+    "mode 9": {"bit_rate_gbps": 600.0, "baud_rate_gbaud": 66.0, "format": "DP-64QAM", "min_osnr_db": 24.0, "m_slots": 7},
+    "mode 10": {"bit_rate_gbps": 300.0, "baud_rate_gbaud": 96.0, "format": "DP-QPSK", "min_osnr_db": 15.0, "m_slots": 9},
+    "mode 11": {"bit_rate_gbps": 400.0, "baud_rate_gbaud": 96.0, "format": "DP-8QAM", "min_osnr_db": 16.5, "m_slots": 9},
+    "mode 12": {"bit_rate_gbps": 600.0, "baud_rate_gbaud": 96.0, "format": "DP-16QAM", "min_osnr_db": 20.0, "m_slots": 9},
 }
+
+
+def calculate_mode_spacing(
+    mode: Dict[str, Any],
+    min_commercial_spacing: float = 50e9,
+    slot_granularity: float = 12.5e9,
+) -> float:
+    """Compute dynamic WDM channel spacing for a transceiver operational mode.
+
+    Combines the minimum commercial channel width floor (50 GHz from SI),
+    the ITU-T G.694.1 flex-grid width (M * 12.5 GHz), and the mode's min_spacing:
+        spacing = max(min_commercial_spacing, M * slot_granularity, min_spacing)
+    """
+    baud_rate = float(mode.get("baud_rate", 32e9))
+    roll_off = float(mode.get("roll_off", 0.15))
+    min_spacing = float(mode.get("min_spacing", min_commercial_spacing))
+    signal_bw = baud_rate * (1.0 + roll_off)
+    m_slots = max(1, int(math.ceil(signal_bw / slot_granularity)))
+    flex_grid_width = m_slots * slot_granularity
+    return max(min_commercial_spacing, flex_grid_width, min_spacing)
 
 
 def get_eqpt_config_path() -> Path:
@@ -320,6 +346,7 @@ def quality_of_transmission(
         # Filter candidate transceiver modes if target_mode or bit_rate is requested
         if trx_type in sim_equipment.get("Transceiver", {}):
             all_modes = sim_equipment["Transceiver"][trx_type].mode
+            canonical_modes = [m for m in all_modes if m.get("format", "").lower().startswith("mode")] or all_modes
             if target_mode:
                 norm_target = target_mode.lower().strip()
                 filtered = [m for m in all_modes if m.get("format", "").lower() == norm_target]
@@ -330,23 +357,35 @@ def quality_of_transmission(
                         or norm_target.replace(" ", "") in m.get("format", "").lower().replace(" ", "")
                     ]
                 if filtered:
-                    sim_equipment["Transceiver"][trx_type].mode = filtered
+                    sim_equipment["Transceiver"][trx_type].mode = [filtered[0]]
                 else:
                     logger.warning("Target mode '%s' not recognized; evaluating across all modes.", target_mode)
+                    sim_equipment["Transceiver"][trx_type].mode = canonical_modes
             elif bit_rate:
-                cands = [m for m in all_modes if m.get("bit_rate", 0) <= bit_rate]
+                cands = [m for m in canonical_modes if m.get("bit_rate", 0) <= bit_rate]
                 if cands:
                     sim_equipment["Transceiver"][trx_type].mode = cands
+                else:
+                    sim_equipment["Transceiver"][trx_type].mode = canonical_modes
+            else:
+                sim_equipment["Transceiver"][trx_type].mode = canonical_modes
 
-        # Determine bit rate for the service request
-        active_modes = sim_equipment["Transceiver"][trx_type].mode
+        # Sort candidate modes: highest bit_rate first, then most spectrally efficient (lowest baud_rate)
+        active_modes = sorted(
+            sim_equipment["Transceiver"][trx_type].mode,
+            key=lambda m: (-float(m.get("bit_rate", 0)), float(m.get("baud_rate", 0)), float(m.get("OSNR", 0))),
+        )
+        sim_equipment["Transceiver"][trx_type].mode = active_modes
         effective_req_bitrate = active_modes[0]["bit_rate"] if target_mode and len(active_modes) == 1 else bit_rate
 
         # Build network and insert missing elements (EDFA boosters and preamplifiers)
         network = network_from_json(deepcopy(gnpy_topology), sim_equipment)
         add_missing_elements_in_network(network, sim_equipment)
 
-        # Build reference request for optical network gain design
+        # Build reference request for optical network gain design using SI baseline spacing (50 GHz)
+        si_default = sim_equipment["SI"]["default"]
+        ref_spacing = float(getattr(si_default, "spacing", 50e9))
+        ref_nb_channel = max(1, int(math.floor((f_limits["f_max"] - f_limits["f_min"]) / ref_spacing)))
         ref_params = {
             "request_id": f"ref_{source}_{destination}",
             "source": source,
@@ -356,55 +395,72 @@ def quality_of_transmission(
             "format": "",
             "nodes_list": [destination],
             "loose_list": ["STRICT"],
-            "spacing": 50e9,
+            "spacing": ref_spacing,
             "power": power_watts,
             "tx_power": power_watts,
-            "nb_channel": 76,
+            "nb_channel": ref_nb_channel,
             "f_min": f_limits["f_min"],
             "f_max": f_limits["f_max"],
         }
         ref_req = PathRequest(**ref_params)
         design_network(ref_req, network, sim_equipment, set_connector_losses=True, verbose=False)
 
-        # Build service request for mode optimization and transmission propagation
-        srv_params = {
-            "request_id": f"srv_{source}_{destination}_{int(effective_req_bitrate / 1e9)}G",
-            "source": source,
-            "destination": destination,
-            "trx_type": trx_type,
-            "trx_mode": None,
-            "format": None,
-            "nodes_list": [destination],
-            "loose_list": ["STRICT"],
-            "spacing": 150e9,
-            "baud_rate": None,
-            "bit_rate": effective_req_bitrate,
-            "path_bandwidth": effective_req_bitrate,
-            "roll_off": 0.15,
-            "tx_osnr": 40.0,
-            "equalization_offset_db": 0.0,
-            "penalties": {},
-            "power": power_watts,
-            "tx_power": power_watts,
-            "f_min": f_limits["f_min"],
-            "f_max": f_limits["f_max"],
-            "effective_freq_slot": None,
-        }
-        service_req = PathRequest(**srv_params)
+        # Evaluate candidate modes with dynamic WDM comb spacing = max(50 GHz, M * 12.5 GHz, min_spacing)
+        final_path = None
+        selected_mode_info = None
+        service_req = None
+        used_srv_spacing = ref_spacing
 
-        # Compute constrained path and evaluate transceiver mode feasibility
-        path = compute_constrained_path(network, service_req)
-        opt_res = propagate_and_optimize_mode(path, service_req, sim_equipment)
+        for cand_mode in active_modes:
+            cand_spacing = calculate_mode_spacing(
+                cand_mode,
+                min_commercial_spacing=ref_spacing,
+                slot_granularity=slot_granularity,
+            )
+            cand_equipment = deepcopy(sim_equipment)
+            cand_equipment["Transceiver"][trx_type].mode = [cand_mode]
 
-        if isinstance(opt_res, (tuple, list)) and len(opt_res) >= 2:
-            final_path = opt_res[0]
-            selected_mode_info = opt_res[1]
-        elif isinstance(opt_res, (tuple, list)) and len(opt_res) == 1:
-            final_path = opt_res[0]
-            selected_mode_info = None
-        else:
-            final_path = opt_res
-            selected_mode_info = None
+            srv_params = {
+                "request_id": f"srv_{source}_{destination}_{int(effective_req_bitrate / 1e9)}G",
+                "source": source,
+                "destination": destination,
+                "trx_type": trx_type,
+                "trx_mode": None,
+                "format": None,
+                "nodes_list": [destination],
+                "loose_list": ["STRICT"],
+                "spacing": cand_spacing,
+                "baud_rate": None,
+                "bit_rate": float(cand_mode.get("bit_rate", effective_req_bitrate)),
+                "path_bandwidth": float(cand_mode.get("bit_rate", effective_req_bitrate)),
+                "roll_off": float(cand_mode.get("roll_off", 0.15)),
+                "tx_osnr": float(cand_mode.get("tx_osnr", 40.0)),
+                "equalization_offset_db": float(cand_mode.get("equalization_offset_db", 0.0)),
+                "penalties": cand_mode.get("penalties", {}),
+                "power": power_watts,
+                "tx_power": power_watts,
+                "f_min": f_limits["f_min"],
+                "f_max": f_limits["f_max"],
+                "effective_freq_slot": None,
+            }
+            cand_req = PathRequest(**srv_params)
+            path = compute_constrained_path(network, cand_req)
+            opt_res = propagate_and_optimize_mode(path, cand_req, cand_equipment)
+
+            if isinstance(opt_res, (tuple, list)) and len(opt_res) >= 2:
+                cand_path, cand_mode_info = opt_res[0], opt_res[1]
+            elif isinstance(opt_res, (tuple, list)) and len(opt_res) == 1:
+                cand_path, cand_mode_info = opt_res[0], None
+            else:
+                cand_path, cand_mode_info = opt_res, None
+
+            final_path = cand_path
+            selected_mode_info = cand_mode_info
+            service_req = cand_req
+            used_srv_spacing = cand_spacing
+
+            if cand_path and cand_mode_info and not getattr(cand_req, "blocking_reason", None):
+                break
 
         if not final_path or not selected_mode_info:
             return {
@@ -429,6 +485,7 @@ def quality_of_transmission(
         snr_array = snr_01nm if snr_01nm is not None else getattr(dst_node, "snr", [0.0])
         osnr_01nm = getattr(dst_node, "osnr_ase_01nm", None)
         osnr_array = osnr_01nm if osnr_01nm is not None else [0.0]
+        propagated_nch = len(snr_array) if hasattr(snr_array, "__len__") else 1
 
         final_gsnr_01nm = float(min(snr_array))
         final_osnr_01nm = float(min(osnr_array))
@@ -464,6 +521,8 @@ def quality_of_transmission(
                 "slot_granularity_ghz": round(slot_granularity / 1e9, 2),
                 "m_slots": m_slots,
                 "total_channel_width_ghz": round(effective_spacing_ghz, 2),
+                "propagation_spacing_ghz": round(used_srv_spacing / 1e9, 2),
+                "propagated_channels": propagated_nch,
             },
             "metrics": {
                 "final_gsnr_01nm_db": round(final_gsnr_01nm, 2),
