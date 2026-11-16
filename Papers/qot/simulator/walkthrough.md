@@ -152,5 +152,32 @@ Total $GSNR_{calculated}$ is calculated step by step:
     - ***Noise Figures (NF)***:
         1. $nf1 = 6.2916 dB$, $nf2 = 6.5916 dB$, $\Delta_{p-NF} = 2.6157$ dB is specified in `json_io.py:285-286`. **Two $Delta_p$ is completely different and belongs to two different context.**
         2. $\Delta_{g-NF}  = max(gain\_flatmax - G, 0)$
-        3. $g1a=G-\Delta_{p-NF}-\Delta_{g-NF}$, is the `First-stage gain minus internal VOA attenuation`.
+        3. $g1a=G-\Delta_{p-NF}-\Delta_{g-NF}$, is the `First-stage gain minus internal (VOA - variable optical attenuator) attenuation`.
         4. $NF  = 10 * log10( 10^(nf1 / 10) + 10^(nf2 / 10) / 10^(g1a / 10) )$
+    - ***EDFA variable gain Noise Figures:***
+        We have 3 different types of EDFAs. So, the types of NF we have:
+
+        1. Booster EDFA (G = 18.00 dB):
+            $\Delta_{g-NF}  = max(16.0 - 18.0, 0) = 0.0 dB$
+            $g1a = 18.00 - 2.6157 - 0.0 = 15.3843 dB$
+            $NF_{booster} = 10 *log10( 10^{0.62916} + 10^{0.65916} / 10^{1.53843} )$
+               $= 10* log10( 4.25757 + 4.56205 / 34.5484 )$
+               $= 10 * log10( 4.38962 )$
+               $= 6.4243 dB$
+        2. Each of the 9 In-Line EDFAs (G = 13.52 dB):
+            $dg  = max(16.0 - 13.52, 0) = 2.48 dB$
+            $g1a = 13.52 - 2.6157 - 2.48 = 8.4243 dB$
+            $NF_{inline}  = 10 *log_{10}( 10^{0.62916} + 10^{0.65916} / 10^{0.84243} )$
+                    $= 10* log_{10}( 4.25757 + 4.56205 / 6.95711 )$
+                    $= 10 * log_{10}( 4.91331 )$
+                    $= 6.9137 dB$
+
+        3. Preamp EDFA (G = 15.52 dB):
+            $dg  = max(16.0 - 15.52, 0) = 0.48 dB$
+            $g1a = 15.52 - 2.6157 - 0.48 = 12.4243 dB$
+            $NF_{preamp}  = 10 *log_{10}( 10^{0.62916} + 10^{0.65916} / 10^{1.24243} )$
+                $ = 10*log_{10}( 4.25757 + 4.56205 / 17.4755 )$
+                $ = 10* log_{10}( 4.51862 )$
+                $= 6.5500 dB  $
+
+7. ***Linear ASE Noise Accumulation***
