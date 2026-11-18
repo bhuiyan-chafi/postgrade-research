@@ -83,6 +83,24 @@ Right now we have a topology with `2 transponders` and `2 roadms`. There are sev
 - from the first `roadm` to second, the distance is `626` kilometers and we placed $626/62.6=10$ amplifiers in between. **Which type of EDFA is chosen?** That will be a separate hierarchical question.
 - `SSMF` fiber is selected
 - `SI` is as specified in `eqpt_config`
+
+    ```json
+    {
+        "f_min": 191.3e12,
+        "baud_rate": 32e9,
+        "f_max": 195.1e12,
+        "spacing": 50e9,
+        "power_dbm": 0,
+        "power_range_db": [0, 0, 1],
+        "tx_power_dbm": 0,
+        "roll_off": 0.15,
+        "tx_osnr": 40,
+        "sys_margins": 2,
+        "use_si_channel_count_for_design": true
+    }
+
+    ```
+
 - `SPAN` contains additional data required to compute the loss of line in-out, amplifier gain/loss, etc. But the $62.6$ km length is used for this simulation.
 
 The chosen path:
@@ -136,7 +154,7 @@ Total $GSNR_{calculated}$ is calculated step by step:
 
 5. ***Preparing the network (`WDM-Comb` ) / Reference Channel:***
 
-    In `GNPy` the network is initialized with a reference number of channels. Based on that reference amplifiers are selected. For example, in this simulation I have used `50GHz` spacing (taken from the `SI` in `eqpt_config`) to generate the `WDM` comb. As we are considering C-BAND only for this simulation, this spacing creates $4800/50=96$ channels. Now the amplifiers will be placed based 96 channels capacity. For real commercial propagation, we can propagate less then 96 channels but more than that will require more powerful amplifiers. So, in [qot.py](./app/qot.py) I have designed the network first using reference channel spacing and then calculated dynamic channel spacing for each lightpath establishment.
+    In `GNPy` the network is initialized with a reference number of channels. Based on that the amplifiers are selected. For example, in this simulation I have used `50GHz` spacing (taken from the `SI` in `eqpt_config`) to generate the `WDM` comb. As we are considering C-BAND only for this simulation, this spacing creates $4800/50=96$ channels. Now the amplifiers will be placed based 96 channels capacity. For real commercial propagation, we can propagate less then 96 channels but more than that will require more powerful amplifiers. So, in [qot.py](./app/qot.py) I have designed the network first using reference channel spacing and then calculated dynamic channel spacing for each lightpath establishment.
 
 6. ***Amplifier Gain, Launch Power ($\Delta_p$), and Noise Figure (NF) Design:***
 
@@ -157,14 +175,14 @@ Total $GSNR_{calculated}$ is calculated step by step:
     - ***EDFA variable gain Noise Figures:***
         We have 3 different types of EDFAs. So, the types of NF we have:
 
-        1. Booster EDFA (G = 18.00 dB):
+        1. **Booster EDFA (G = 18.00 dB):**
             $\Delta_{g-NF}  = max(16.0 - 18.0, 0) = 0.0 dB$
             $g1a = 18.00 - 2.6157 - 0.0 = 15.3843 dB$
             $NF_{booster} = 10 *log10( 10^{0.62916} + 10^{0.65916} / 10^{1.53843} )$
                $= 10* log10( 4.25757 + 4.56205 / 34.5484 )$
                $= 10 * log10( 4.38962 )$
                $= 6.4243 dB$
-        2. Each of the 9 In-Line EDFAs (G = 13.52 dB):
+        2. **Each of the 9 In-Line EDFAs (G = 13.52 dB):**
             $dg  = max(16.0 - 13.52, 0) = 2.48 dB$
             $g1a = 13.52 - 2.6157 - 2.48 = 8.4243 dB$
             $NF_{inline}  = 10 *log_{10}( 10^{0.62916} + 10^{0.65916} / 10^{0.84243} )$
@@ -172,7 +190,7 @@ Total $GSNR_{calculated}$ is calculated step by step:
                     $= 10 * log_{10}( 4.91331 )$
                     $= 6.9137 dB$
 
-        3. Preamp EDFA (G = 15.52 dB):
+        3. **Preamp EDFA (G = 15.52 dB):**
             $dg  = max(16.0 - 15.52, 0) = 0.48 dB$
             $g1a = 15.52 - 2.6157 - 0.48 = 12.4243 dB$
             $NF_{preamp}  = 10 *log_{10}( 10^{0.62916} + 10^{0.65916} / 10^{1.24243} )$
@@ -180,4 +198,156 @@ Total $GSNR_{calculated}$ is calculated step by step:
                 $ = 10* log_{10}( 4.51862 )$
                 $= 6.5500 dB  $
 
-7. ***Linear ASE Noise Accumulation***
+7. ***Linear ASE Noise Accumulation:***
+
+    At each EDFA, Edfa.noise_profile() generates input-referred Amplified Spontaneous Emission (ASE) noise power over the signal baud rate R_s = 96.0e9 Hz, and the equation to calculate this noise is:
+
+    $$P_{ASE},in(k) = h *R_s* f_k * 10^{(NF / 10)}$$.
+
+    Where:
+
+    - planck's constant, $h = 6.62607015e-34 J*s$
+    - channel index, $k\epsilon \set{0, 1, …, N}$ (4800/112.5)$\rightarrow$**discussed below**
+    - symbol rate, $R_s$
+    - central frequency of $k^{th}$ channel, $f_k$
+    - noise figure, $NF$
+
+    - ***Why we divided the whole frequency range by $112.5GHz$ ($800Gbps\rightarrow 96GBaud\rightarrow112.5GHz$)?***
+
+        If we go back to $5^{th}$ point-in that step we generated a `WDM` comb of $96$ channels based $50GHz$ (because it was a the reference spacing specified in `equipment` details inside `GNPy`) spacing. This was to evaluate the worst case scenario where we have the whole fiber at 100% capacity. Taking that under consideration, we selected specific amplifiers (standard low/medium/high gain ) to configure our network (because in teraflow topology we don't have the amplifiers setup).
+
+        ```json
+        {
+        "type_variety": "std_high_gain",
+        "type_def": "variable_gain",
+        "gain_flatmax": 35,
+        "gain_min": 25,
+        "p_max": 21,
+        "nf_min": 5.5,
+        "nf_max": 7,
+        "out_voa_auto": false,
+        "allowed_for_design": true
+        },
+        {
+        "type_variety": "std_medium_gain",
+        "type_def": "variable_gain",
+        "gain_flatmax": 26,
+        "gain_min": 15,
+        "p_max": 23,
+        "nf_min": 6,
+        "nf_max": 10,
+        "out_voa_auto": false,
+        "allowed_for_design": true
+        },
+        {
+        "type_variety": "std_low_gain",
+        "type_def": "variable_gain",
+        "gain_flatmax": 16,
+        "gain_min": 8,
+        "p_max": 23,
+        "nf_min": 6.5,
+        "nf_max": 11,
+        "out_voa_auto": false,
+        "allowed_for_design": true
+        }
+        ```
+
+        In commercial networks, line systems (EDFAs, ROADMs, fiber spans) are installed and configured months or years before individual customer services (100G, 400G, 800G) are provisioned. When an operator installs an optical amplifier (EDFA), that amplifier has a maximum total saturated output power (e.g., +21 dBm to +23 dBm):
+
+        - If operator dimension the amplifier assuming only 20 or 30 wide channels, they might allocate +3 dBm per channel.
+
+            1. $P_{ch}(mW)=10^{P_{dBm}/10}=10^{3/10}=2.0 mW / channel$
+            2. For $N$ channels, $N\times 2.0$
+            3. Total, $P_{total}(dBm)=10\log_{10} (N\times 2.0)$
+        - But later, if customers demand many 100G/200G services, the operator might need to light up 80 or 96 channels. The amplifier would saturate, unable to deliver +3 dBm to 96 channels, and the optical power per channel would collapse! This is why the WDM comb is generated with 50GHz spacing that makes sure-even if the line is packed with maximum channel count (96 channels), the total power ($N_{ch} × P_{ch}$) does not exceed the EDFA's maximum saturated output power ($P_{sat}$, `p_max` in `eqpt_config`).
+
+            ***Question:*** Do we provide same power to all channels (because channels might have different granularity)?
+            ***Answer:*** For simulation simplicity, every channel is launched at the exact same power (e.g., -2.0 dBm ≈ 0.63 mW), regardless of whether it is a 50 GHz channel or a 112.5 GHz channel. A 50 GHz channel (32 Gbaud) spreads its 0.63 mW across ∼ 36.8 GHz of optical bandwidth. A 112.5 GHz channel (96 Gbaud) spreads the same 0.63 mW across 112.5 GHz (3 times wider). If both channels have -2.0 dBm launch power, the 800G (112.5 GHz) channel suffers a $4.77$ (in our simulation) dB OSNR penalty compared to the 100G (50 GHz) channel. ***This is strategy is called Constant Channel Power - CCP**.
+
+            But, in modern flex-grid networks we scale each channel's power in proportion to its baud rate or bandwidth: $P_{ch} (dBm)=P_{ref}+10\log_{10}(baud-rate/reference~baud-rate)$. With 32 Gbaud (50 GHz) channel launches at -2.0 dBm as reference: $P_{ch} (dBm)=-2+10\log_{10}(96/32)=+4.77 dB$. Through this, all channels now have the exact same Power Spectral Density (in mW/GHz), so all achieve balanced optical signal-to-noise ratios. But,it is important to note that ***the EDFA does not set individual channel powers***. The EDFA is `colorblind`, it amplifies all optical frequencies that enter it with a uniform gain profile. It cannot selectively amplify 112.5 GHz channels more than 50 GHz channels. The ROADM WSS (Wavelength Selective Switch) sets the power. Inside each ROADM, the WSS contains per-wavelength micro-attenuators (Liquid Crystal on Silicon - LCoS) which;
+
+            - attenuates the 50 GHz channel down to -2.0 dBm
+            - allows the 112.5 GHz channel to pass with less attenuation at +2.77 dBm (4.77-2=+2.77)
+            - In GNPy and eqpt_config.json, this is configured via the `equalization_offset_db parameter()`
+
+            ***This is strategy is called Constant Power Spectral Density - C-PSD**. In my test simulation, I used CCP but for the actual work we can use C-PSD. ***How much does it change the results***?
+
+            Right now with `CCP` we get a GSNR margin of $+0.17 dB$ requesting a 800Gbps channel. If we change it to `C-PSD`, we will get a margin of $+2.77 dB$ and that is much more healthier buffer against aging and temperature fluctuations.
+        - then for the channel propagation we use the `End-of-Life (EOL)` modeling (because the network is now empty) where we check if a 800G channel will survive in the future (this is our highest bitrate connection, we are preparing for the worst).
+        - but days later when the network is loaded (partially or almost full), we change the modeling to `Upgrade Modeling` where we inputs the exact live spectrum into GNPy (e.g., channel 1 at 50 GHz, channel 2 at 75 GHz, etc.) using `create_arbitrary_spectral_information()`. It computes the nonlinear interference (XCI) specifically generated by those actual neighbor channels. ***This is a decision that we can take from onos/teraflow, and it will change the final results*** (how much? I don't know, we have to run tests).
+
+        ```python
+        live_spectrum = create_arbitrary_spectral_information(
+            frequency=[192.10e12, 193.00e12, 194.50e12],     # Real carrier frequencies
+            slot_width=[50.0e9,   75.0e9,    112.5e9],       # Real granularities      
+            baud_rate=[ 32.0e9,   66.0e9,     96.0e9],       # Real symbol rates 
+            tx_power=[  1.0e-3,    1.0e-3,     1.0e-3],       # Real launch powers (1 mW / 0 dBm)
+            tx_osnr=[   40.0,      40.0,       40.0],         # Real transmitter OSNRs           
+            roll_off=0.15
+        )
+        ```
+
+        When GNPy propagates this arbitrary spectrum, it will calculate Actual Nonlinearity (XCI) and Actual Raman Tilt (SRS) more precisely. We calculate $P_{\text{XCI}, i} = \sum_{s=1}^{N_{\text{span}}} \sum_{\substack{j=1 \\ j \neq i}}^{N_{\text{ch}}} P_i(s) P_j^2(s) \cdot \eta_{\text{XCI}, ij}(s)$. Where $P_i(s)$ and $P_j(s)$ denote the optical launch powers of the Channel Under Test (CUT) $i$ and the interfering pump channel $j$ into span $s$, respectively. Under the Gaussian Noise (GN) model, the  
+        Cross-Channel Interference efficiency coefficient $\eta_{\text{XCI}, ij}$ is given analytically by: $\eta_{\text{XCI}, ij} = \frac{32}{27} \frac{\gamma^2 L_{\text{eff}}^2}{\pi |\beta_2| L_{\text{eff,a}} R_{s,j}} \ln\left( \frac{\Delta f_{ij} + \frac{R_{s,j}}{2}}{\Delta f_{ij} - \frac{R_{s,j}}{2}} \right)$.
+
+        Or in its exact hyperbolic arcsine representation: $\eta_{\text{XCI}, ij} = \frac{16}{27} \frac{\gamma^2 L_{\text{eff}}^2}{\pi |\beta_2| L_{\text{eff,a}} R_{s,i} R_{s,j}} \left[ \operatorname{arcsinh}\left( \pi^2 L_{\text{eff,a}} |\beta_2| R_{s,i} \left(\Delta f_{ij} + \frac{R_{s,j}}{2}\right) \right) - \operatorname{arcsinh}\left( \pi^2 L_{\text{eff,a}} |\beta_2| R_{s,i} \left(\Delta f_{ij} - \frac{R_{s,j}}{2}\right) \right) \right]$. Where $\gamma$ is the fiber nonlinear coefficient, $\beta_2$ is the group velocity dispersion parameter, $\Delta f_{ij} = |f_i - f_j|$ is the frequency separation between channels $i$ and $j$, $R_{s,i}$
+        and $R_{s,j}$ are their respective symbol rates, $L_{\text{eff}} = \frac{1 - e^{-\alpha L}}{\alpha}$ is the span effective length, $L_{\text{eff,a}} = \frac{1}{\alpha}$ is the asymptotic effective length, and $\alpha$ is the fiber attenuation coefficient in nepers per meter.
+
+        >[!QUESTION]
+        > ***What are the significant parameters that changes final calculated GSNR***?
+        > Effective fiber length ($L_{eff}$), Fiber attenuation ($\alpha$), Channel frequency separation ($\Delta_f$), Symbol rate of pump channel ($R_{s,j}$), Channel launch power ($P_i$, $P_j$). GNPy does all these things for us, but we have specify which network scenario (EOL/Upgrade) we have and actual values for the parameters. ***I think we will need live telemetry if we consider Upgrade Modeling instead of EOL***.
+    - every span loss is compensated by the next amplifier's gain, the inverse linear line ASE noise is summed across all 11 amplifiers:
+
+    $$\frac{1}{\text{SNR}_\text{ASE,line}(f_k)} = \sum_{i=1}^{11} \frac{h \cdot R_s \cdot f_k \cdot 10^{\text{NF}_i / 10}}{P_{\text{in,ch},i}}$$
+
+    - let's compute each term at the worst-case OSNR channel ($k = 32$ at $f_{32} = 195.0125\text{ THz}$, where $h \cdot R_s \cdot f_{32} = 1.24048\times 10^{-8}\text{ W} = -49.0641\text{ dBm}$):
+
+        1. **Booster EDFA (1 amplifier):**
+
+            - $P_\text{in,ch} = -20.00\text{ dBm} = 1\times 10^{-5}~W$ (watt); (ROADM specification defines the per-channel egress power = -20dBm in `eqpt_config`)
+            - $P_{ASE, in(k)} = 1.24048\times 10^{-8} \times 10^{(6.4243 / 10)}=5.44525\times 10^{-8}~W$; where $NF=NF_{booster}=6.4243$
+            - $\text{SNR}_\text{ASE,booster}=\frac{P_{in,ch}}{P_{ASE, in(k)}}=183.646=10\log_{10}(183.646)=+22.6398~dB$
+            - $\frac{1}{SNR_{ASE,booster}}=0.0054453$
+
+        2. **9 In-Line EDFAs:**
+
+            - $NF_{inline}=6.9137=10^{6.9137/10}=4.91331$ (converted to linear)
+            - $P_{in, ch}=15.52~dBm=2.08054\times 10^{-5}$; span-loss $L_{span}=13.52$, launch-power $P_{tx,span} = -2.00~dBm$
+            - for $k^{th}$, $P_{ASE, in(k)} = 1.24048\times 10^{-8} \times 4.91331 = 6.09489 \times 10^{-8}~W$
+            - for 1 inline amplifier, $\frac{1}{SNR_{inline}}=0.0021725$ and for 9 of them $\frac{1}{SNR_{inline, 9}}=0.0021725\times 9=0.0195525$
+
+        3. **1 Preamp EDFA (10 amplifiers):**
+
+            - $NF_{inline}=6.5500=10^{6.5500/10}=4.51862$ (converted to linear)
+            - $P_{ASE, preamp} = 1.24048\times 10^{-8} \times 4.51862 = 5.60525 \times 10^{-8}~W$
+            - $\frac{1}{SNR_{preamp}}=0.0019481$
+    - total $\frac{1}{SNR_{ASE, line}}=\frac{1}{SNR_{ASE,booster}}+\frac{1}{SNR_{inline, 9}}+\frac{1}{SNR_{preamp}}=0.0270023$
+    - In digital coherent receivers, to capture the signal without inter-symbol interference (ISI) while rejecting as much noise as possible, the incoming optical signal is passed through a Root-Raised Cosine (RRC) matched filter. According to `Nyquist Signal Theory`, a filter matched to a symbol rate of $R_s$ baud has an effective Noise Equivalent Bandwidth (NEB) equal to: $B_noise=R_s$. Even though the pulse has a 15% roll-off extending its skirt to 110.4 GHz, the matched filter weights the spectrum such that the total ASE noise power collected by the receiver is exactly: $P_{ASE}$ where $R_s$ is entered exactly as baud to Hz. So, from here we can compute: $raw\_osnr\_ase=-10\log_{10}(0.0270023)=15.6863~dB$ at 96GHz bandwidth for our 800G channel request.
+    - on the other hand, OSNR is universally defined in a standard reference bandwidth of 0.1nm which is 12.5GHz (ITU-T G.697 and IEC 61280-2-9). ASE noise is white noise (flat across frequency), so the amount of noise captured is directly proportional to the measurement bandwidth ($P_{noise}\propto B$). This means, the detection filter is 96.0GHz wide but reference optical window is narrowed to 12.5GHz. This captures much less noise than a 96GHz windows: $\frac{B_{signal}}{B_{ref}}=\frac{96}{12.5}=7.68$ times less. In decibels $10\log_{10} 7.68=+8.8536~dB$, higher OSNR at 0.1nm referenced bandwidth.
+    - so, the total $raw\_osnr\_ase\_01nm=15.6863+8.8536=24.5399~dB$. If we don't consider this part, we will compare $15.6863~dB$ with $22~dB$ (OSNR in operational mode) which results the transmission as `Not Feasible`.
+    - here we have an interesting point:
+
+        1. the `raw_osnr_ase_01nm = 24.5399` we computed was for $k=32^{th}$ channel at $f_{32}$
+        2. if we compute the same for $k=32^{th}$ channel at $f_{32}$, we get $\text{raw\_snr\_01nm} = 15.6209 + 8.8536 = \mathbf{24.4745\text{ dB}}$
+
+        > [!NOTE]
+        > **Why Channel 30 is Worst-Case GSNR while Channel 32 is Worst-Case OSNR:**  
+        >
+        > - **Channel 32 ($195.0125\text{ THz}$)** sits at the outer edge of the comb: it suffers the highest photon energy $h \cdot f$ and Raman tilt (worst OSNR), but has neighbors on only one side, reducing its NLI (`raw_osnr_nli = 34.25 dB`).
+        > - **Channel 30 ($194.7875\text{ THz}$)** is an inner channel with full two-sided Cross-Channel Interference from tight 112.5 GHz packing (`raw_osnr_nli = 33.56 dB`). When added to its high ASE noise, its total GSNR is the lowest across the entire spectrum.
+        > - This means the channel's central frequency has an impact on the calcualted SNR.
+8. ***Nonlinear Interference (NLI) Across 10 Spans (33 Channels):***
+
+    In each of the 10 SSMF spans, GNPy's `NliSolver` computes the Kerr nonlinear interference power $P_\text{NLI}$ (Self-Channel Interference SCI + Cross-Channel Interference XCI) using the Generalized Gaussian Noise (GGN) model with:
+
+    - Nonlinear refractive index $n_2 = 2.6\times 10^{-20}\text{ m}^2/\text{W}$, effective area $A_\text{eff} = 83\times 10^{-12}\text{ m}^2 \implies$ nonlinear coefficient $\gamma = 1.27\text{ W}^{-1}\text{km}^{-1}$  
+    - Launch power into fiber core (after 0.5 dB input connector loss): $P_\text{fiber,in} = -2.00 - 0.50 = -2.50\text{ dBm}$ ($0.5623\text{ mW}$)
+    - Summing $P_\text{NLI}$ across all 10 spans yields at the worst-case GSNR channel ($k = 30$, $f_{30} = 194.7875\text{ THz}$):
+
+    $$\text{raw\_osnr\_nli} (\text{in 96 GHz signal BW, at } f_{30}) = \mathbf{33.5646\text{ dB}}$$
+
+    - Combining `raw_osnr_ase` and `raw_osnr_nli` via inverse linear addition:
+
+        1. **`raw_snr` (in 96 GHz signal BW, at $f_{30}$):** $-10 \log_{10}\left( 10^{-15.6912 / 10} + 10^{-33.5646 / 10} \right)=-10 \log_{10}(0.0269701 + 0.0004401) = -10 \log_{10}(0.0274102) = \mathbf{15.6209\text{ dB}}$
+
+        2. **`raw_snr_01nm` (in 0.1 nm / 12.5 GHz ref BW, at $f_{30}$)**: $15.6209 + 8.8536 = \mathbf{24.4745\text{ dB}}$
