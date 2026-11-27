@@ -117,3 +117,23 @@ So, we have to set everything right before checking the quality.
 ## Tests
 
 I want a python script test.py which I will execute as test.py --bitrate=800 and it will run a simulation for me using the app.
+
+## Refactoring
+
+So far we have built the main functionalities which performs: path-computation, parallel-expansion, quality of transmission evaluation. Before we start the next phase, it is better to refactor/recheck some of the functionalities.
+
+### Attributes in networkX graph
+
+In the networkX graph we need:
+
+1. port-based links between the add-drop Xponders and ROADMs. Because we are going to put the entire graph in memory that acts as a cache.
+2. we also need to how many frequency slots (@12.5GHz) are available per link.
+3. plus we need to put `status` field for each link. The add-drop xponder port to roadm links will have only 2 valid status: free, full. On the other hand roadm-roadm links will also have 3 fields: free, used, full.
+4. we also have to make sure that, when the application starts-up we have the initial graph built and if it is not then we immediately crash the app.
+
+### Path computation
+
+Since we might require more than one path for a transmission, we have to check the following:
+
+1. the first shortest path considering shortest_path_hops+1 hops should also consider the total distance. For example if the allowed hops are 5 and we have N paths within 4 and 5 hops then we have to check which path is shortest in terms of distance as well. Right now @helpers.py#192 computes the shortest path based on number of maximum available slots. But we need have sort the paths based on distance and then number of slots. For example we sorted all the paths and we get a tie of X km among N paths. We then check the number of highest available paths among those N paths and choose one.
+2. we need to check number of transceivers (also leads to two different parallel paths of the same candidate node path) required for the transmission. For example if the request was for 800Gbps and the passed operational mode only provides 400G then we need to transceivers which means two parallel paths of the same candidate path. Let's say the candidate path is A:1->X:1->Y:1->B:1 but we need two transceivers in that case we choose another path A:2->X:1->Y:1->B:2 keeping the same intermediate nodes.

@@ -5,7 +5,6 @@ WORKDIR /app
 # Prevent Python from writing .pyc files and enable unbuffered logging
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV PBR_VERSION=3.0.2.dev1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
@@ -16,12 +15,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Install GNPy from local repository
+# Install GNPy directly from the local cloned repo (official editable install)
 COPY gnpy/oopt-gnpy /app/gnpy/oopt-gnpy
-RUN PBR_VERSION=3.0.2.dev1 pip install --no-cache-dir --no-deps -e /app/gnpy/oopt-gnpy
+RUN git config --global --add safe.directory /app/gnpy/oopt-gnpy \
+    && cd /app/gnpy/oopt-gnpy \
+    && pip install --no-cache-dir --editable . \
+    && python -c "import gnpy; from gnpy.tools.json_io import load_equipments_and_configs; from gnpy.topology.request import propagate_and_optimize_mode; print('GNPy installed OK')"
 
 COPY . .
 
 EXPOSE 5000
 
-CMD ["python", "app/main.py"]
+CMD ["python","-m", "app.main"]

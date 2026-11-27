@@ -8,10 +8,10 @@ BEGIN;
 -- 1. Insert Devices (4 devices: 2 Transponders, 2 ROADMs)
 -- ============================================================================
 INSERT INTO devices (uuid, name, type, model) VALUES
-    ('e89f62af-d111-5862-9714-12db38060874', 'pop-london', 'optical-transponder', 'custom'),
-    ('705c6f38-74e2-56ef-a29c-d75aa46b251b', 'london', 'optical-roadm', 'custom'),
-    ('8a59dfc3-d626-5bb7-ab43-5e46a8a61175', 'paris', 'optical-roadm', 'custom'),
-    ('aa195ed6-8e33-57b7-be5c-7ce12efa03c8', 'pop-paris', 'optical-transponder', 'custom');
+    ('e89f62af-d111-5862-9714-12db38060874', 'pop-london', 'optical-transponder', 'Nokia_QDDCO4_400ZR+'),
+    ('705c6f38-74e2-56ef-a29c-d75aa46b251b', 'london', 'optical-roadm', 'default'),
+    ('8a59dfc3-d626-5bb7-ab43-5e46a8a61175', 'paris', 'optical-roadm', 'default'),
+    ('aa195ed6-8e33-57b7-be5c-7ce12efa03c8', 'pop-paris', 'optical-transponder', 'Nokia_QDDCO4_400ZR+');
 
 -- ============================================================================
 -- 2. Insert Device Endpoints (70 endpoints: 32 on TPs, 38 on ROADMs)

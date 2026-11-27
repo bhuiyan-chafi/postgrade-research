@@ -10,13 +10,15 @@ from typing import Dict, Any
 
 logger = logging.getLogger("SimulatorQoT")
 
+GNPY_IMPORT_ERROR = None
 try:
     import gnpy
     from gnpy.tools.json_io import load_equipments_and_configs
     GNPY_AVAILABLE = True
     logger.info("GNPy successfully loaded (version: %s)", getattr(gnpy, "__version__", "local-dev"))
-except ImportError as err:
-    logger.warning("GNPy module could not be imported: %s", err)
+except Exception as err:
+    GNPY_IMPORT_ERROR = f"{type(err).__name__}: {err}"
+    logger.error("GNPy module could not be imported (%s)", GNPY_IMPORT_ERROR)
     GNPY_AVAILABLE = False
 
 
@@ -49,6 +51,8 @@ def check_gnpy_status() -> Dict[str, Any]:
     }
 
     if not GNPY_AVAILABLE:
+        if GNPY_IMPORT_ERROR:
+            status["error"] = GNPY_IMPORT_ERROR
         return status
 
     eqpt_path = get_eqpt_config_path()

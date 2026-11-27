@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-logger = logging.getLogger("SimulatorDB")
+logger = logging.getLogger("db.py")
 
 DB_HOST = os.getenv("POSTGRES_HOST", "localhost")
 DB_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
@@ -29,7 +29,8 @@ def get_connection_pool() -> pool.SimpleConnectionPool:
     """Initialize or return the existing connection pool."""
     global _pool
     if _pool is None or _pool.closed:
-        logger.info("Initializing PostgreSQL connection pool to %s:%s/%s", DB_HOST, DB_PORT, DB_NAME)
+        logger.info("Initializing PostgreSQL connection pool to %s:%s/%s",
+                    DB_HOST, DB_PORT, DB_NAME)
         _pool = pool.SimpleConnectionPool(
             minconn=1,
             maxconn=10,
@@ -63,7 +64,8 @@ def check_health() -> Dict[str, Any]:
     """Verify database connectivity."""
     try:
         with get_db_cursor() as cur:
-            cur.execute("SELECT 1 AS status, current_database() AS db, version() AS ver;")
+            cur.execute(
+                "SELECT 1 AS status, current_database() AS db, version() AS ver;")
             row = cur.fetchone()
             return {
                 "healthy": True,
@@ -166,7 +168,8 @@ def get_links() -> List[Dict[str, Any]]:
                 avail_fsus = bin(bm_int).count("1")
                 item["available_fsus"] = min(avail_fsus, 384)
                 item["total_fsus"] = 384
-                item["occupancy_pct"] = round((384 - item["available_fsus"]) / 384 * 100, 2)
+                item["occupancy_pct"] = round(
+                    (384 - item["available_fsus"]) / 384 * 100, 2)
             except Exception:
                 item["available_fsus"] = 384
                 item["total_fsus"] = 384

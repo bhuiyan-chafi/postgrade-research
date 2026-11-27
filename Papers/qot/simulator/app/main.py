@@ -2,18 +2,18 @@
 Main entry point for Optical Network Simulator Flask Application.
 """
 
+from app.helpers import create_graph_networkx
+from app.routes import bp
 import os
 import logging
 from flask import Flask
 from dotenv import load_dotenv
-
+import networkx as nx
+from typing import Optional
 # Ensure local app directory is discoverable
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.resolve()))
-
-from app.routes import bp
-from app.helpers import create_graph_networkx, compute_path
 
 load_dotenv()
 
@@ -21,31 +21,40 @@ logging.basicConfig(
     level=logging.INFO,
     format="[%(asctime)s] [%(levelname)s] [%(name)s]: %(message)s"
 )
-logger = logging.getLogger("SimulatorApp")
+logger = logging.getLogger("main.py")
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
+TOPOLOGY_GRAPH: Optional[nx.MultiGraph] = None
 
 
 def create_app() -> Flask:
-    """Factory function creating the Flask application instance."""
-    # Use 'template' directory as specified in simulator/plan.md
     template_dir = Path(__file__).parent / "template"
     app = Flask(__name__, template_folder=str(template_dir))
 
     # Application configuration
-    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "qot-sim-secret-key-2026")
+    app.config["SECRET_KEY"] = os.getenv(
+        "SECRET_KEY", "qot-sim-secret-key-2026")
     app.config["JSON_SORT_KEYS"] = False
 
     # Register routes blueprint
     app.register_blueprint(bp)
 
-    logger.info("Flask application initialized with template folder: %s", template_dir)
+    logger.info(
+        "Flask application initialized with template folder: %s", template_dir)
 
     # Initialize NetworkX graph, cache, and run initial path computation upon startup
     try:
-        create_graph_networkx()
-        compute_path("pop-london", "pop-paris")
+        global TOPOLOGY_GRAPH
+        logger.info("Initializing the networkX graph....")
+        TOPOLOGY_GRAPH = create_graph_networkx()
+        "we are not taking any chances, the app must crash if we don't have the graph available."
+        if (not TOPOLOGY_GRAPH or TOPOLOGY_GRAPH.number_of_nodes() == 0 or TOPOLOGY_GRAPH.number_of_edges() == 0):
+            logger.info(
+                "Didn't receive any graph grom `create_graph_networkx(), aborting....`")
+            sys.exit(1)
     except Exception as err:
-        logger.error("Failed during startup graph/path initialization: %s", err)
-
+        logger.error(
+            "Failed during startup graph/path initialization: %s", err)
+        sys.exit(1)
     return app
 
 
@@ -56,5 +65,6 @@ if __name__ == "__main__":
     port = int(os.getenv("APP_PORT", "5000"))
     debug = os.getenv("FLASK_DEBUG", "1") == "1"
 
-    logger.info("Starting Optical Network Simulator on http://%s:%s (debug=%s)", host, port, debug)
+    logger.info(
+        "GUI available on http://%s:%s (debug=%s)", host, port, debug)
     app.run(host=host, port=port, debug=debug)
