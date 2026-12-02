@@ -6,6 +6,7 @@ import {
   GitFork,
   RefreshCw,
   Router,
+  Zap,
 } from "lucide-react";
 import { api, subscribeTelemetry } from "../api";
 import type { DashboardStats, TelemetryData } from "../types";
@@ -164,6 +165,25 @@ export default function Dashboard() {
           </div>
           <div className="p-2.5 rounded-lg bg-[#efeaf6] text-[#5b3d80]">
             <Gauge className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Consumed Capacity
+            </div>
+            <div className="text-2xl font-bold text-slate-800 mt-1">
+              {telemetry ? `${telemetry.consumed_capacity_thz} THz` : "-"}
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              {telemetry
+                ? `${telemetry.consumed_capacity_pct}% of total`
+                : "Loading..."}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[#fceee8] text-[#9c4221]">
+            <Zap className="w-5 h-5" />
           </div>
         </div>
       </div>

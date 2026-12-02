@@ -64,4 +64,4 @@ The DB triggers fire on every provision and teardown, which can be hundreds of t
 The telemetry will be displayed in the [gui-dashboard](../gui/src/pages/Dashboard.tsx), right after the first row.
 
 1. For the `Total Topological Capacity (THz)` we have to create another row and then a column.
-3. Put `Consumed Capacity` next to `Total Topological Capacity` in the same row. Show the consumed THz as the main value and the `% of total` underneath.
+2. Put `Consumed Capacity` next to `Total Topological Capacity` in the same row. Show the consumed THz as the main value and the `% of total` underneath.

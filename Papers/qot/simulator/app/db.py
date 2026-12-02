@@ -5,9 +5,10 @@ Handles connection management and queries for devices, endpoints, and links.
 
 import os
 import logging
+import threading
 import uuid
 from contextlib import contextmanager
-from typing import Dict, List, Optional, Any
+from typing import Dict, Iterator, List, Optional, Any
 import psycopg2
 from psycopg2 import pool
 from psycopg2.extras import RealDictCursor
@@ -23,29 +24,32 @@ DB_NAME = os.getenv("POSTGRES_DB", "qot_paper")
 DB_USER = os.getenv("POSTGRES_USER", "qot_user")
 DB_PASSWORD = os.getenv("POSTGRES_PASSWORD", "qot_password")
 
-_pool: Optional[pool.SimpleConnectionPool] = None
+_pool: Optional[pool.ThreadedConnectionPool] = None
+_pool_lock = threading.Lock()
 
 
-def get_connection_pool() -> pool.SimpleConnectionPool:
-    """Initialize or return the existing connection pool."""
+def get_connection_pool() -> pool.ThreadedConnectionPool:
+    """Initialize or return the existing thread-safe connection pool."""
     global _pool
     if _pool is None or _pool.closed:
-        # logger.info("Initializing PostgreSQL connection pool to %s:%s/%s",
-        #             DB_HOST, DB_PORT, DB_NAME)
-        _pool = pool.SimpleConnectionPool(
-            minconn=1,
-            maxconn=10,
-            host=DB_HOST,
-            port=DB_PORT,
-            dbname=DB_NAME,
-            user=DB_USER,
-            password=DB_PASSWORD
-        )
+        with _pool_lock:
+            if _pool is None or _pool.closed:
+                # logger.info("Initializing PostgreSQL connection pool to %s:%s/%s",
+                #             DB_HOST, DB_PORT, DB_NAME)
+                _pool = pool.ThreadedConnectionPool(
+                    minconn=1,
+                    maxconn=20,
+                    host=DB_HOST,
+                    port=DB_PORT,
+                    dbname=DB_NAME,
+                    user=DB_USER,
+                    password=DB_PASSWORD
+                )
     return _pool
 
 
 @contextmanager
-def get_db_cursor(commit: bool = False):
+def get_db_cursor(commit: bool = False) -> Iterator[Any]:
     """Context manager yielding a RealDictCursor from the pool."""
     p = get_connection_pool()
     conn = p.getconn()

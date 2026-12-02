@@ -120,4 +120,8 @@ export interface TelemetryData {
   total_line_links: number;
   total_topological_capacity_hz: number;
   total_topological_capacity_thz: number;
+  blocked_slots: number;
+  consumed_capacity_hz: number;
+  consumed_capacity_thz: number;
+  consumed_capacity_pct: number;
 }

@@ -9,6 +9,7 @@ from app import db
 from . import helpers
 
 CHANNEL_NAME = "telemetry_update"
+BROADCAST_INTERVAL_SEC = 1.0
 
 _clients: Set[Any] = set()
 _lock = threading.Lock()
@@ -16,9 +17,7 @@ _listener_started = False
 
 
 def collect_telemetry() -> Dict[str, Any]:
-    data: Dict[str, Any] = {}
-    data.update(helpers.get_total_topological_capacity())
-    return data
+    return helpers.get_network_capacity()
 
 
 def ensure_db_triggers() -> None:
@@ -103,12 +102,27 @@ def _listen_loop() -> None:
             with conn.cursor() as cur:
                 cur.execute(f"LISTEN {CHANNEL_NAME};")
 
+            last_broadcast = 0.0
+            pending = False
             while True:
-                if select.select([conn], [], [], 5.0) != ([], [], []):
+                timeout = (
+                    max(0.0, BROADCAST_INTERVAL_SEC - (time.monotonic() - last_broadcast))
+                    if pending
+                    else 5.0
+                )
+                ready, _, _ = select.select([conn], [], [], timeout)
+                if ready:
                     conn.poll()
                     if conn.notifies:
                         conn.notifies.clear()
-                        broadcast_telemetry()
+                        pending = True
+
+                if pending and (time.monotonic() - last_broadcast) >= BROADCAST_INTERVAL_SEC:
+                    conn.poll()
+                    conn.notifies.clear()
+                    broadcast_telemetry()
+                    last_broadcast = time.monotonic()
+                    pending = False
         except Exception:
             time.sleep(2.0)
         finally:
