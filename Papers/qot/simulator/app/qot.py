@@ -22,6 +22,13 @@ from .enums import terminal_types, multiplexer_types, span_target_length, defaul
 logger = logging.getLogger("qot.py")
 logging.getLogger("gnpy.topology.request").setLevel(logging.WARNING)
 
+QOT_CACHE: Dict[Tuple[Tuple[str, ...], float, str], Dict[str, Any]] = {}
+DEVICE_TYPE_CACHE: Dict[str, Tuple[str, str]] = {}
+
+
+def reset_device_type_cache() -> None:
+    DEVICE_TYPE_CACHE.clear()
+
 
 def calculate_mode_spacing(
     mode: Dict[str, Any],
@@ -50,6 +57,8 @@ def get_eqpt_config_path() -> Path:
 
 
 def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
+    if device_name in DEVICE_TYPE_CACHE:
+        return DEVICE_TYPE_CACHE[device_name]
     # conneting to db for fetching device types
     with db.get_db_cursor() as cur:
         cur.execute(
@@ -62,9 +71,13 @@ def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
     # logger.info(
     #     f"Detected device-type: [{device_type}] and model: [{type_variety}]")
     if device_type in terminal_types:
-        return "Transceiver", type_variety
+        res = ("Transceiver", type_variety)
+        DEVICE_TYPE_CACHE[device_name] = res
+        return res
     elif device_type in multiplexer_types:
-        return "Roadm", type_variety
+        res = ("Roadm", type_variety)
+        DEVICE_TYPE_CACHE[device_name] = res
+        return res
     raise ValueError(
         "Device type and variety could not be deteceted, aborting...")
 
@@ -154,17 +167,20 @@ def quality_of_transmission(
     selected_path: Dict[str, Any],
     bit_rate: float = 0e9
 ) -> Dict[str, Any]:
+    node_path = selected_path.get("node_path", [])
+    source = node_path[0]
+    destination = node_path[-1]
+    _, trx_model = adapt_devices_with_gnpy(source)
+    cache_key = (tuple(node_path), float(bit_rate), trx_model)
+    if cache_key in QOT_CACHE:
+        return deepcopy(QOT_CACHE[cache_key])
+
     logger.info(
-        f"Evaluating QoT for [{' -> '.join(selected_path['node_path'])}] for {bit_rate/1e9}Gbps")
+        f"Evaluating QoT for [{' -> '.join(node_path)}] for {bit_rate/1e9}Gbps")
     eqpt_path = get_eqpt_config_path()
 
     # adapt topology with GNPy format
     gnpy_topology = translate_path_to_gnpy_topology(selected_path)
-
-    # detect source and destination transceiver nodes
-    node_path = selected_path.get("node_path", [])
-    source = node_path[0]
-    destination = node_path[-1]
 
     try:
         # Load equipment profiles
@@ -183,7 +199,7 @@ def quality_of_transmission(
         # candidate modes: highest bit_rate first, then most spectrally efficient (lowest baud_rate)
         active_modes = sorted(
             modes,
-            key=lambda m: (-float(m.get("bit_rate", 0)),
+            key = lambda m: (-float(m.get("bit_rate", 0)),
                            float(m.get("baud_rate", 0)), float(m.get("OSNR", 0))),
         )
         sim_equipment["Transceiver"][trx_type].mode = active_modes
@@ -224,7 +240,7 @@ def quality_of_transmission(
         ref_req = PathRequest(**ref_params)
         # the physical network, GNPy default
         design_network(ref_req, network, sim_equipment,
-                       set_connector_losses=True, verbose=False)
+                       set_connector_losses = True, verbose = False)
 
         # Evaluate candidate modes with dynamic WDM comb spacing = max(50 GHz, M * 12.5 GHz, min_spacing)
         final_path = None
@@ -235,7 +251,7 @@ def quality_of_transmission(
         for cand_mode in active_modes:
             cand_spacing = calculate_mode_spacing(
                 cand_mode,
-                min_commercial_spacing=ref_spacing
+                min_commercial_spacing = ref_spacing
             )
             cand_equipment = deepcopy(sim_equipment)
             cand_equipment["Transceiver"][trx_type].mode = [cand_mode]
@@ -299,10 +315,12 @@ def quality_of_transmission(
             )
 
         if not final_path or not selected_mode_info:
-            return {
+            infeasible_res = {
                 "is_feasible": False,
                 "error": "No feasible transceiver mode satisfies transmission requirements.",
             }
+            QOT_CACHE[cache_key] = deepcopy(infeasible_res)
+            return infeasible_res
 
         selected_format = selected_mode_info.get("format", "unknown")
         selected_bitrate = float(selected_mode_info.get(
@@ -411,6 +429,7 @@ def quality_of_transmission(
             result["metrics"]["pmd_ps"],
             result["metrics"]["latency_ms"],
         )
+        QOT_CACHE[cache_key] = deepcopy(result)
         return result
 
     except Exception as exc:

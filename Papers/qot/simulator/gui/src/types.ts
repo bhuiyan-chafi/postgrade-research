@@ -115,3 +115,9 @@ export interface TopologyResponse {
   edges: TopologyEdge[];
   error?: string;
 }
+
+export interface TelemetryData {
+  total_line_links: number;
+  total_topological_capacity_hz: number;
+  total_topological_capacity_thz: number;
+}

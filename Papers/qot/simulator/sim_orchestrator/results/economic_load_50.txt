@@ -1,0 +1,49 @@
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=450
+============================================================
+
+[1000/10000000] successful_requests=679, blocked_requests=321
+[2000/10000000] successful_requests=1275, blocked_requests=725
+[3000/10000000] successful_requests=1912, blocked_requests=1088
+[4000/10000000] successful_requests=2527, blocked_requests=1473
+[5000/10000000] successful_requests=3153, blocked_requests=1847
+[6000/10000000] successful_requests=3791, blocked_requests=2209
+[7000/10000000] successful_requests=4391, blocked_requests=2609
+[8000/10000000] successful_requests=4989, blocked_requests=3011
+[9000/10000000] successful_requests=5623, blocked_requests=3377
+[10000/10000000] successful_requests=6280, blocked_requests=3720
+[11000/10000000] successful_requests=6922, blocked_requests=4078
+[12000/10000000] successful_requests=7548, blocked_requests=4452
+[13000/10000000] successful_requests=8157, blocked_requests=4843
+[14000/10000000] successful_requests=8800, blocked_requests=5200
+[15000/10000000] successful_requests=9379, blocked_requests=5621
+[16000/10000000] successful_requests=10007, blocked_requests=5993
+[17000/10000000] successful_requests=10611, blocked_requests=6389
+[18000/10000000] successful_requests=11227, blocked_requests=6773
+[19000/10000000] successful_requests=11838, blocked_requests=7162
+[20000/10000000] successful_requests=12507, blocked_requests=7493
+[21000/10000000] successful_requests=13130, blocked_requests=7870
+[22000/10000000] successful_requests=13763, blocked_requests=8237
+[23000/10000000] successful_requests=14379, blocked_requests=8621
+[24000/10000000] successful_requests=15001, blocked_requests=8999
+[25000/10000000] successful_requests=15626, blocked_requests=9374
+[26000/10000000] successful_requests=16231, blocked_requests=9769
+[27000/10000000] successful_requests=16870, blocked_requests=10130
+[28000/10000000] successful_requests=17488, blocked_requests=10512
+[29000/10000000] successful_requests=18072, blocked_requests=10928
+[30000/10000000] successful_requests=18658, blocked_requests=11342
+[31000/10000000] successful_requests=19286, blocked_requests=11714
+[32000/10000000] successful_requests=19890, blocked_requests=12110
+[33000/10000000] successful_requests=20540, blocked_requests=12460
+[34000/10000000] successful_requests=21171, blocked_requests=12829
+[35000/10000000] successful_requests=21795, blocked_requests=13205
+[36000/10000000] successful_requests=22398, blocked_requests=13602
+[37000/10000000] successful_requests=23017, blocked_requests=13983
+[38000/10000000] successful_requests=23647, blocked_requests=14353
+[39000/10000000] successful_requests=24323, blocked_requests=14677
+[40000/10000000] successful_requests=24937, blocked_requests=15063
+[41000/10000000] successful_requests=25546, blocked_requests=15454
+[42000/10000000] successful_requests=26165, blocked_requests=15835
+[43000/10000000] successful_requests=26797, blocked_requests=16203
+[44000/10000000] successful_requests=27432, blocked_requests=16568
+[45000/10000000] successful_requests=28039, blocked_requests=16961

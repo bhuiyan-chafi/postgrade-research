@@ -5,6 +5,7 @@ import type {
   LightpathDetail,
   LightpathStats,
   LightpathSummary,
+  TelemetryData,
   TopologyResponse,
 } from "./types";
 
@@ -34,4 +35,39 @@ export const api = {
   },
   getLightpathDetail: (uuid: string) =>
     requestJson<LightpathDetail>(`/api/lightpaths/${encodeURIComponent(uuid)}`),
+  getTelemetry: () => requestJson<TelemetryData>("/api/telemetry"),
 };
+
+export function subscribeTelemetry(
+  onMessage: (data: TelemetryData) => void
+): () => void {
+  let ws: WebSocket | null = null;
+  let closed = false;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const connect = () => {
+    if (closed) return;
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    ws = new WebSocket(`${protocol}//${window.location.host}/api/telemetry/ws`);
+    ws.onmessage = (event) => {
+      try {
+        onMessage(JSON.parse(event.data) as TelemetryData);
+      } catch {
+        // ignore malformed payload
+      }
+    };
+    ws.onclose = () => {
+      if (!closed) {
+        retryTimer = setTimeout(connect, 2000);
+      }
+    };
+  };
+
+  connect();
+
+  return () => {
+    closed = true;
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    if (ws) ws.close();
+  };
+}

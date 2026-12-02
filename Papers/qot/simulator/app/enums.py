@@ -16,6 +16,8 @@ terminal_types = {"optical-transponder", "transponder",
                   "transceiver", "terminal-device"}
 multiplexer_types = {"optical-roadm", "roadm",
                      "add-drop", "add-drop-multiplexer"}
+terminal_link_types = ["add-drop", "terminal", "och"]
+line_link_types = ["line", "optical-line", "oms", "multiplex"]
 default_fiber_variety = "SSMF"
 fiber_loss_coef = 0.2
 default_edfa_variety = "std_low_gain"

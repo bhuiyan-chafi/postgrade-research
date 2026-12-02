@@ -7,7 +7,7 @@ import networkx as nx
 
 from . import db
 from .enums import f_min, min_slot_granularity, slots, link_status, input_port_types
-from .qot import quality_of_transmission
+from .qot import quality_of_transmission, reset_device_type_cache
 
 logger = logging.getLogger("helpers.py")
 
@@ -73,6 +73,36 @@ def create_graph_networkx() -> nx.MultiGraph:
     logger.info(f"Initiated NetworkX Graph: {G} in ({elapsed_ms:.2f} ms)")
     return TOPOLOGY_GRAPH
 
+# this method is called mostly from the simulation phase to update the graph based on specified percentage of network load
+
+
+def update_graph_from_db() -> nx.MultiGraph:
+    global TOPOLOGY_GRAPH
+    reset_device_type_cache()
+    if TOPOLOGY_GRAPH is None:
+        return create_graph_networkx()
+
+    links_by_uuid = {str(l["uuid"]): l for l in db.get_links()}
+    for _, _, _, data in TOPOLOGY_GRAPH.edges(keys=True, data=True):
+        link = links_by_uuid.get(str(data["uuid"]))
+        if not link:
+            continue
+        link_bitmap = int(link["bitmap"]) if link.get(
+            "bitmap") is not None else (1 << slots) - 1
+        link_slots = bin(link_bitmap).count("1")
+        if (link["link_type"] or "").lower() in input_port_types:
+            status = link_status["full"] if link_slots < slots else link_status["free"]
+        else:
+            status = (
+                link_status["full"] if link_slots == 0
+                else (link_status["free"] if link_slots == slots else link_status["used"])
+            )
+        data["bitmap"] = link_bitmap
+        data["slots"] = link_slots
+        data["status"] = status
+
+    return TOPOLOGY_GRAPH
+
 
 def print_graph() -> None:
     G = TOPOLOGY_GRAPH
@@ -134,23 +164,25 @@ def expand_node_path_to_parallel_paths(node_path: List[str]) -> List[Dict[str, A
 
         hops_link_options.append(hop_links)
 
-    # compute Cartesian product across all hops (generates individual path U*X*V)
-    all_combinations = list(itertools.product(*hops_link_options))
+    if any(not hl for hl in hops_link_options):
+        return []
+
+    if len(hops_link_options) >= 2:
+        end_pairs = list(zip(hops_link_options[0], hops_link_options[-1]))[:8]
+        mid_combos = list(itertools.product(*hops_link_options[1:-1]))
+        all_combinations = [
+            (s_link, *mid, d_link)
+            for s_link, d_link in end_pairs
+            for mid in mid_combos
+        ]
+    else:
+        all_combinations = [(l,) for l in hops_link_options[0]]
+
     parallel_paths: List[Dict[str, Any]] = []
 
     for idx, combo in enumerate(all_combinations, start=1):
-        # Calculate bottleneck: minimum available slots on any link along this path
         bottleneck_slots = min(link["slots"] for link in combo)
         total_length = sum(link.get("length", 0.0) for link in combo)
-
-        # Build readable display representation
-        seg_strs = [
-            f"{link['src_device']}:{link['from_port']} -> {link['dst_device']}:{link['to_port']}"
-            for link in combo
-        ]
-        display_str = " | ".join(seg_strs)
-        # printing individual path (from parallel links)
-        # logger.info(f"parallel-path[{idx}]: {display_str}")
         parallel_paths.append({
             "path_id": idx,
             "node_path": node_path,
@@ -165,7 +197,7 @@ def expand_node_path_to_parallel_paths(node_path: List[str]) -> List[Dict[str, A
 
 def select_least_bottleneck_path(parallel_paths: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     if not parallel_paths:
-        raise ValueError(f"Bottleneck identifier received no path.")
+        return None
 
     # selection logic: minimum distance, then maximum available slots, then minimum hops
     final_path = min(
@@ -213,7 +245,6 @@ def select_additional_paths(
         same_mid = [p for p in usable if mid_key(p) == primary_mid]
         pool = same_mid if same_mid else usable
         if not pool:
-            # TODO: fail request when fewer than required_transceivers paths are available
             break
 
         chosen = min(
@@ -292,14 +323,20 @@ def compute_path(
             required_transceivers = qot_result["metrics"]["required_transceivers"]
             m_slots = qot_result["spectrum_allocation"]["m_slots"]
             if required_transceivers > 1:
-                selected_paths.extend(
-                    select_additional_paths(
-                        selected_path=selected_path,
-                        all_parallel_paths=all_parallel_paths,
-                        required_transceivers=required_transceivers,
-                        m_slots=m_slots,
-                    )
+                additional = select_additional_paths(
+                    selected_path=selected_path,
+                    all_parallel_paths=all_parallel_paths,
+                    required_transceivers=required_transceivers,
+                    m_slots=m_slots,
                 )
+                if len(additional) < required_transceivers - 1:
+                    qot_result["is_feasible"] = False
+                    qot_result["error"] = (
+                        f"Insufficient parallel paths: required {required_transceivers}, "
+                        f"available {1 + len(additional)}."
+                    )
+                else:
+                    selected_paths.extend(additional)
             # logging all the paths
             # for idx, sp in enumerate(selected_paths, start=1):
             #     hops = sp["hops"]
@@ -384,7 +421,7 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
             hop_edges.append((link_id, edge_data))
 
         final_bitmap = format(combined_bitmap, f"0{slots}b")
-        logger.info(f"Path[{idx}] final bitmap: {final_bitmap}")
+        # logger.info(f"Path[{idx}] final bitmap: {final_bitmap}")
         # the first available bit in the final_bitmap
         starting_index = final_bitmap.find("1" * m_slots)
         if starting_index == -1:
@@ -465,3 +502,72 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
         "total_bandwidth_ghz": total_bandwidth_ghz,
         "paths": path_records,
     }
+
+
+def _find_edge_by_endpoint(G: nx.MultiGraph, endpoint_str: str) -> Optional[Dict[str, Any]]:
+    if ":" not in endpoint_str:
+        return None
+    dev, port = endpoint_str.split(":", 1)
+    if dev not in G:
+        return None
+    for nbr_dict in G[dev].values():
+        for edge_data in nbr_dict.values():
+            if (edge_data["src_device"] == dev and edge_data["src_port"] == port) or (
+                edge_data["dst_device"] == dev and edge_data["dst_port"] == port
+            ):
+                return edge_data
+    return None
+
+
+def teardown_lightpath(channel_uuid: str) -> Dict[str, Any]:
+    G = TOPOLOGY_GRAPH
+    if G is None:
+        raise ValueError("Graph is not initialized...")
+
+    lp_data = db.get_lightpath_for_teardown(channel_uuid)
+    if not lp_data:
+        return {"released": False, "not_found": True, "error": "Lightpath not found."}
+    if lp_data["status"] != "active":
+        return {
+            "released": False,
+            "error": f"Lightpath '{channel_uuid}' is not active (status={lp_data['status']}).",
+        }
+
+    staged_bitmaps: Dict[str, int] = {}
+    staged_edges: Dict[str, Dict[str, Any]] = {}
+
+    for rec in lp_data["paths"]:
+        m_slots = int(rec["slots"])
+        starting_index = int(rec["starting_index"])
+        slot_mask = ((1 << m_slots) - 1) << (slots -
+                                             (starting_index + m_slots))
+
+        path_links: Dict[str, Dict[str, Any]] = {}
+        for ep_str in rec["path"]:
+            edge_data = _find_edge_by_endpoint(G, ep_str)
+            if edge_data is None:
+                raise ValueError(
+                    f"Endpoint '{ep_str}' not found in topology graph.")
+            path_links[str(edge_data["uuid"])] = edge_data
+
+        for link_id, edge_data in path_links.items():
+            prev_bm = staged_bitmaps.get(link_id, int(edge_data["bitmap"]))
+            staged_bitmaps[link_id] = prev_bm | slot_mask
+            staged_edges[link_id] = edge_data
+
+    db.release_lightpath(channel_uuid, staged_bitmaps)
+
+    for link_id, new_bitmap in staged_bitmaps.items():
+        edge_data = staged_edges[link_id]
+        avail_slots = bin(new_bitmap).count("1")
+        edge_data["bitmap"] = new_bitmap
+        edge_data["slots"] = avail_slots
+        if (edge_data["type"] or "").lower() in input_port_types:
+            edge_data["status"] = link_status["full"] if avail_slots < slots else link_status["free"]
+        else:
+            edge_data["status"] = (
+                link_status["full"] if avail_slots == 0
+                else (link_status["free"] if avail_slots == slots else link_status["used"])
+            )
+
+    return {"released": True, "channel_uuid": channel_uuid}

@@ -2,15 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   Cable,
+  Gauge,
   GitFork,
   RefreshCw,
   Router,
 } from "lucide-react";
-import { api } from "../api";
-import type { DashboardStats } from "../types";
+import { api, subscribeTelemetry } from "../api";
+import type { DashboardStats, TelemetryData } from "../types";
 
 export default function Dashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -18,7 +20,12 @@ export default function Dashboard() {
     setLoading(true);
     setError(null);
     try {
-      setStats(await api.getStats());
+      const [statsRes, telemetryRes] = await Promise.all([
+        api.getStats(),
+        api.getTelemetry(),
+      ]);
+      setStats(statsRes);
+      setTelemetry(telemetryRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load stats");
     } finally {
@@ -28,6 +35,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     void load();
+    return subscribeTelemetry(setTelemetry);
   }, [load]);
 
   return (
@@ -38,7 +46,8 @@ export default function Dashboard() {
             Network Topology &amp; Simulator State
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Topology inventory and spectrum state across the London–Paris corridor.
+            Topology inventory and spectrum state across the London–Paris
+            corridor.
           </p>
         </div>
         <button
@@ -47,7 +56,9 @@ export default function Dashboard() {
           disabled={loading}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+          />
           Refresh
         </button>
       </div>
@@ -121,13 +132,38 @@ export default function Dashboard() {
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Spectrum Band
             </div>
-            <div className="text-2xl font-bold text-slate-800 mt-1">4.8 THz</div>
+            <div className="text-2xl font-bold text-slate-800 mt-1">
+              4.8 THz
+            </div>
             <div className="text-xs text-slate-500 mt-0.5">
               384 FSUs @ 12.5 GHz (C-Band)
             </div>
           </div>
           <div className="p-2.5 rounded-lg bg-[#edf1f5] text-[#475569]">
             <Activity className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Total Topological Capacity
+            </div>
+            <div className="text-2xl font-bold text-slate-800 mt-1">
+              {telemetry
+                ? `${telemetry.total_topological_capacity_thz} THz`
+                : "-"}
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              {telemetry
+                ? `${telemetry.total_line_links} Line Links @ 4.8 THz`
+                : "Loading..."}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[#efeaf6] text-[#5b3d80]">
+            <Gauge className="w-5 h-5" />
           </div>
         </div>
       </div>

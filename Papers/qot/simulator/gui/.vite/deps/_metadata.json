@@ -1,0 +1,85 @@
+{
+  "hash": "599b9a48",
+  "configHash": "14c0cfad",
+  "lockfileHash": "cb4a8221",
+  "browserHash": "a3d1e2f8",
+  "optimized": {
+    "react/jsx-dev-runtime": {
+      "src": "../../node_modules/react/jsx-dev-runtime.js",
+      "file": "react_jsx-dev-runtime.js",
+      "fileHash": "8742e0c3",
+      "needsInterop": true
+    },
+    "react": {
+      "src": "../../node_modules/react/index.js",
+      "file": "react.js",
+      "fileHash": "a4bb87b7",
+      "needsInterop": true
+    },
+    "react-dom/client": {
+      "src": "../../node_modules/react-dom/client.js",
+      "file": "react-dom_client.js",
+      "fileHash": "f71bb244",
+      "needsInterop": true
+    },
+    "react-router-dom": {
+      "src": "../../node_modules/react-router-dom/dist/index.mjs",
+      "file": "react-router-dom.js",
+      "fileHash": "5acea200",
+      "needsInterop": false
+    },
+    "lucide-react": {
+      "src": "../../node_modules/lucide-react/dist/esm/lucide-react.js",
+      "file": "lucide-react.js",
+      "fileHash": "6cec34e3",
+      "needsInterop": false
+    },
+    "d3-drag": {
+      "src": "../../node_modules/d3-drag/dist/d3-drag.mjs",
+      "file": "d3-drag.js",
+      "fileHash": "8ae1fd55",
+      "needsInterop": false
+    },
+    "d3-force": {
+      "src": "../../node_modules/d3-force/dist/d3-force.mjs",
+      "file": "d3-force.js",
+      "fileHash": "ca32a8e3",
+      "needsInterop": false
+    },
+    "d3-selection": {
+      "src": "../../node_modules/d3-selection/dist/d3-selection.mjs",
+      "file": "d3-selection.js",
+      "fileHash": "3a4d4f7e",
+      "needsInterop": false
+    },
+    "d3-zoom": {
+      "src": "../../node_modules/d3-zoom/dist/d3-zoom.mjs",
+      "file": "d3-zoom.js",
+      "fileHash": "0a3a043f",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "chunk-3PUDE2JV": {
+      "file": "chunk-3PUDE2JV.js"
+    },
+    "chunk-ELLFCOGW": {
+      "file": "chunk-ELLFCOGW.js"
+    },
+    "chunk-7XEU5BRA": {
+      "file": "chunk-7XEU5BRA.js"
+    },
+    "chunk-K5F7UFAN": {
+      "file": "chunk-K5F7UFAN.js"
+    },
+    "chunk-MNLVOVCR": {
+      "file": "chunk-MNLVOVCR.js"
+    },
+    "chunk-IROEUMPD": {
+      "file": "chunk-IROEUMPD.js"
+    },
+    "chunk-G3PMV62Z": {
+      "file": "chunk-G3PMV62Z.js"
+    }
+  }
+}

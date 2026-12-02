@@ -9,7 +9,7 @@ logger = logging.getLogger("test.py")
 
 
 def run_simulation(src: str, dst: str, bitrate: float) -> Dict[str, Any]:
-    url = "http://localhost:5000/api/simulate"
+    url = "http://localhost:5000/api/provision"
     payload = {
         "src": src,
         "dst": dst,

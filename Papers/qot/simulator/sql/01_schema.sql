@@ -54,8 +54,8 @@ CREATE TABLE media_channels (
     source VARCHAR(150) NOT NULL,
     destination VARCHAR(150) NOT NULL,
     bitrate NUMERIC(16, 2) NOT NULL CHECK (bitrate > 0),
-    slots INTEGER NOT NULL CHECK (slots > 0),
-    bandwidth NUMERIC(16, 2) NOT NULL CHECK (bandwidth > 0),
+    slots INTEGER NOT NULL CHECK (slots >= 0),
+    bandwidth NUMERIC(16, 2) NOT NULL CHECK (bandwidth >= 0),
     channel_aggregated INTEGER NOT NULL DEFAULT 1 CHECK (channel_aggregated >= 1),
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'failed')),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -84,3 +84,20 @@ CREATE INDEX idx_links_dst_uuid ON links(dst_uuid);
 CREATE INDEX idx_links_type ON links(type);
 CREATE INDEX idx_media_channels_status ON media_channels(status);
 CREATE INDEX idx_channel_paths_channel_id ON channel_paths(channel_id);
+
+-- Telemetry LISTEN/NOTIFY triggers
+CREATE OR REPLACE FUNCTION notify_telemetry_update()
+RETURNS trigger AS $$
+BEGIN
+    PERFORM pg_notify('telemetry_update', TG_TABLE_NAME);
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_links_telemetry
+AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON links
+FOR EACH STATEMENT EXECUTE FUNCTION notify_telemetry_update();
+
+CREATE TRIGGER trg_media_channels_telemetry
+AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON media_channels
+FOR EACH STATEMENT EXECUTE FUNCTION notify_telemetry_update();

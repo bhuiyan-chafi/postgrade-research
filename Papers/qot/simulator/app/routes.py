@@ -4,9 +4,11 @@ from flask import Blueprint, jsonify, request
 from . import db
 from . import enums
 from . import helpers
+from telemetry.telemetry_routes import telemetry_bp
 
 logger = logging.getLogger("routes.py")
 bp = Blueprint("main", __name__)
+bp.register_blueprint(telemetry_bp)
 
 
 def _endpoint_counts_by_device():
@@ -111,12 +113,14 @@ def api_topology():
                 }
             entry = grouped[key]
             entry["count"] += 1
-            entry["distance_km"] = max(entry["distance_km"], float(l.get("length", 0.0)))
+            entry["distance_km"] = max(
+                entry["distance_km"], float(l.get("length", 0.0)))
             entry["available_fsus"] += int(l.get("available_fsus", 0))
             entry["total_fsus"] += int(l.get("total_fsus", enums.slots))
 
         edges = [
-            {**e, "label": f"{e['count']}x", "distance_km": round(e["distance_km"], 2)}
+            {**e, "label": f"{e['count']}x",
+                "distance_km": round(e["distance_km"], 2)}
             for e in grouped.values()
         ]
         return jsonify({"nodes": nodes, "edges": edges})
@@ -187,15 +191,34 @@ def api_health():
     return jsonify(status), status_code
 
 
-@bp.route("/api/simulate", methods=["GET", "POST"])
-def api_simulate():
+@bp.route("/api/graph/update", methods=["POST"])
+def api_update_graph():
+    try:
+        G = helpers.update_graph_from_db()
+        return jsonify({
+            "status": "SUCCESS",
+            "nodes": G.number_of_nodes(),
+            "edges": G.number_of_edges(),
+        })
+    except Exception as err:
+        return jsonify({"status": "FAILED", "error": str(err)}), 500
+
+
+@bp.route("/api/provision", methods=["GET", "POST"])
+def api_provision():
 
     try:
+        bitrate_gbps = 0.0
+        src = ""
+        dst = ""
         if request.method == "POST":
             data = request.get_json(silent=True) or {}
-            bitrate_gbps = data.get("bitrate", 0)
+            bitrate_gbps = float(data.get("bitrate", 0))
             src = data.get("src", "")
             dst = data.get("dst", "")
+        if not src or not dst or bitrate_gbps <= 0:
+            return jsonify({"status": "FAILED", "error": "Invalid src, dst, or bitrate."}), 400
+
         bitrate = float(bitrate_gbps) * 1e9
         logger.info(f"Simulating for {src}->{dst} with {bitrate_gbps}Gbps")
         # sending for path computation
@@ -207,10 +230,12 @@ def api_simulate():
 
         selected_paths = path_result.get("selected_paths", [])
         if not selected_paths:
+            failed_uuid = db.record_failed_lightpath(src, dst, bitrate_gbps)
             return jsonify({
                 "status": "FAILED",
-                "error": f"No physical path found between '{src}' and '{dst}'."
-            }), 404
+                "channel_uuid": failed_uuid,
+                "error": f"No available path found between '{src}' and '{dst}'."
+            })
 
         qot_data = selected_paths[0].get("qot", {})
         sim_status = "SUCCESS" if qot_data.get(
@@ -221,8 +246,16 @@ def api_simulate():
             sa_result = helpers.spectrum_assignment(selected_paths)
             if not sa_result.get("allocated"):
                 sim_status = "FAILED"
+
+        failed_uuid = None
+        if sim_status == "FAILED":
+            failed_uuid = db.record_failed_lightpath(src, dst, bitrate_gbps)
+
         simulation_payload = {
             "status": sim_status,
+            "channel_uuid": (
+                sa_result.get("channel_uuid") if sim_status == "SUCCESS" and sa_result else failed_uuid
+            ),
             "demand": {
                 "source": src,
                 "destination": dst,
@@ -247,5 +280,24 @@ def api_simulate():
 
     except ValueError as err:
         return jsonify({"status": "FAILED", "error": str(err)}), 400
+    except Exception as err:
+        return jsonify({"status": "FAILED", "error": str(err)}), 500
+
+
+@bp.route("/api/teardown", methods=["POST"])
+def api_teardown():
+    data = request.get_json(silent=True) or {}
+    channel_uuid = str(data.get("uuid", "")).strip()
+    try:
+        UUID(channel_uuid)
+    except ValueError:
+        return jsonify({"status": "FAILED", "error": "Invalid lightpath UUID."}), 400
+
+    try:
+        res = helpers.teardown_lightpath(channel_uuid)
+        if not res.get("released"):
+            code = 404 if res.get("not_found") else 400
+            return jsonify({"status": "FAILED", "error": res.get("error")}), code
+        return jsonify({"status": "SUCCESS", "channel_uuid": channel_uuid})
     except Exception as err:
         return jsonify({"status": "FAILED", "error": str(err)}), 500

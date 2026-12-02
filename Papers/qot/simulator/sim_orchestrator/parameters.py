@@ -33,7 +33,9 @@ bit_rate_percentage = {
 }
 # number of requests to send
 number_of_requests = 10000000
+log_every_n_requests = 1000
 holding_time = 60.0
+erlangs = [450, 350, 250]
 # test cases
 
 test_cases = {

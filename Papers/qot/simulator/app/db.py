@@ -5,6 +5,7 @@ Handles connection management and queries for devices, endpoints, and links.
 
 import os
 import logging
+import uuid
 from contextlib import contextmanager
 from typing import Dict, List, Optional, Any
 import psycopg2
@@ -29,8 +30,8 @@ def get_connection_pool() -> pool.SimpleConnectionPool:
     """Initialize or return the existing connection pool."""
     global _pool
     if _pool is None or _pool.closed:
-        logger.info("Initializing PostgreSQL connection pool to %s:%s/%s",
-                    DB_HOST, DB_PORT, DB_NAME)
+        # logger.info("Initializing PostgreSQL connection pool to %s:%s/%s",
+        #             DB_HOST, DB_PORT, DB_NAME)
         _pool = pool.SimpleConnectionPool(
             minconn=1,
             maxconn=10,
@@ -340,3 +341,66 @@ def commit_lightpath(
             )
 
     return channel_uuid
+
+
+def record_failed_lightpath(src: str, dst: str, bitrate_gbps: float) -> str:
+    channel_name = f"LP-{src}-{dst}-{int(bitrate_gbps)}G-{uuid.uuid4().hex[:6]}"
+    with get_db_cursor(commit=True) as cur:
+        cur.execute(
+            """
+            INSERT INTO media_channels (
+                name, source, destination, bitrate, slots, bandwidth, channel_aggregated, status
+            )
+            VALUES (%s, %s, %s, %s, 0, 0.00, 1, 'failed')
+            RETURNING uuid;
+            """,
+            (channel_name, src, dst, bitrate_gbps),
+        )
+        return str(cur.fetchone()["uuid"])
+
+
+def get_lightpath_for_teardown(channel_uuid: str) -> Optional[Dict[str, Any]]:
+    with get_db_cursor() as cur:
+        cur.execute(
+            "SELECT uuid, status FROM media_channels WHERE uuid = %s;",
+            (channel_uuid,),
+        )
+        ch = cur.fetchone()
+        if not ch:
+            return None
+
+        cur.execute(
+            """
+            SELECT path, slots, starting_index
+            FROM channel_paths
+            WHERE channel_id = %s;
+            """,
+            (channel_uuid,),
+        )
+        paths = cur.fetchall()
+
+    return {
+        "uuid": str(ch["uuid"]),
+        "status": ch["status"],
+        "paths": [
+            {
+                "path": list(p["path"] or []),
+                "slots": int(p["slots"]),
+                "starting_index": int(p["starting_index"]),
+            }
+            for p in paths
+        ],
+    }
+
+
+def release_lightpath(channel_uuid: str, link_bitmaps: Dict[str, int]) -> None:
+    with get_db_cursor(commit=True) as cur:
+        for link_uuid, new_bitmap in link_bitmaps.items():
+            cur.execute(
+                "UPDATE links SET bitmap = %s WHERE uuid = %s;",
+                (new_bitmap, link_uuid),
+            )
+        cur.execute(
+            "UPDATE media_channels SET status = 'inactive' WHERE uuid = %s;",
+            (channel_uuid,),
+        )
