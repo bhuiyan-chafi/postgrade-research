@@ -2,18 +2,7 @@
 
 The document discusses the ideas behind the simulation based on our research plan 1 (discussed in `teraflow-sdn` folder).
 
-## Device Capabilities
-
-1. **Topology:** The topology consists of 4 devices, 2 Transponders and 2 ROADM devices. The ROADM devices have 3 parallel links between them. Distance between two ROADM (LONDON-PARIS) is 626KM.
-
-2. **Capabilities:** Each transponders have 16 line ports, which means 16 coherent pluggable. And 16 line ports are connected to the SRGs of two ROADMs. The operational modes are as follows:
-
-- ***mode 1:*** required 32GHz, takes 3 FSUs, highest bitrate is 100, min spacing is 37.5GHz
-- ***mode 2:*** required 32GHz, takes 3 FSUs, highest bitrate is 150, min spacing is 37.5GHz
-- ***mode 3:*** required 32GHz, takes 3 FSUs, highest bitrate is 200, min spacing is 37.5GHz
-- ***mode 4:*** required 66GHz, takes 7 FSUs, highest bitrate is 200, min spacing is 75GHz
-- ***mode 5:*** required 66GHz, takes 7 FSUs, highest bitrate is 400, min spacing is 75GHz
-- ***mode 6:*** required 96GHz, takes 9 FSUs, highest bitrate is 800, min spacing is 112.50GHz
+## Parameters
 
 The information above is just the essentials, but there are other significant attributes to be considered. For example margins, roll-off factors, etc. We will consider them at the time of simulation. The rest of the physical attributes are:
 

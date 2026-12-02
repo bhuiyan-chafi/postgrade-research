@@ -176,3 +176,167 @@ def get_links() -> List[Dict[str, Any]]:
                 item["occupancy_pct"] = 0.0
             result.append(item)
         return result
+
+
+def get_lightpath_stats() -> Dict[str, int]:
+    query = """
+        SELECT
+            COUNT(CASE WHEN status = 'active' THEN 1 END) AS active,
+            COUNT(CASE WHEN status = 'inactive' THEN 1 END) AS inactive,
+            COUNT(CASE WHEN status = 'failed' THEN 1 END) AS failed
+        FROM media_channels;
+    """
+    with get_db_cursor() as cur:
+        cur.execute(query)
+        row = cur.fetchone() or {}
+        return {
+            "active": int(row.get("active") or 0),
+            "inactive": int(row.get("inactive") or 0),
+            "failed": int(row.get("failed") or 0),
+        }
+
+
+def search_lightpaths(search: str = "", limit: int = 20) -> List[Dict[str, Any]]:
+    query = """
+        SELECT uuid, name, source, destination, bitrate, slots, bandwidth, channel_aggregated, status
+        FROM media_channels
+        WHERE (%s = '' OR name ILIKE %s)
+        ORDER BY created_at DESC, name ASC
+        LIMIT %s;
+    """
+    pattern = f"%{search.strip()}%"
+    with get_db_cursor() as cur:
+        cur.execute(query, (search.strip(), pattern, limit))
+        rows = cur.fetchall()
+        return [
+            {
+                "uuid": str(r["uuid"]),
+                "name": r["name"],
+                "source": r["source"],
+                "destination": r["destination"],
+                "bitrate": float(r["bitrate"]),
+                "slots": int(r["slots"]),
+                "bandwidth": float(r["bandwidth"]),
+                "channel_aggregated": int(r["channel_aggregated"]),
+                "status": r["status"],
+            }
+            for r in rows
+        ]
+
+
+def get_lightpath_detail(channel_uuid: str) -> Optional[Dict[str, Any]]:
+    with get_db_cursor() as cur:
+        cur.execute(
+            """
+            SELECT uuid, name, source, destination, bitrate, slots, bandwidth,
+                   channel_aggregated, status, created_at
+            FROM media_channels
+            WHERE uuid = %s;
+            """,
+            (channel_uuid,),
+        )
+        ch = cur.fetchone()
+        if not ch:
+            return None
+
+        cur.execute(
+            """
+            SELECT uuid, channel_id, source, destination, path, slots,
+                   starting_index, required_gsnr, calculated_gsnr,
+                   central_frequency, created_at
+            FROM channel_paths
+            WHERE channel_id = %s
+            ORDER BY starting_index ASC, created_at ASC;
+            """,
+            (channel_uuid,),
+        )
+        paths = cur.fetchall()
+
+    return {
+        "lightpath": {
+            "uuid": str(ch["uuid"]),
+            "name": ch["name"],
+            "source": ch["source"],
+            "destination": ch["destination"],
+            "bitrate": float(ch["bitrate"]),
+            "slots": int(ch["slots"]),
+            "bandwidth": float(ch["bandwidth"]),
+            "channel_aggregated": int(ch["channel_aggregated"]),
+            "status": ch["status"],
+            "created_at": ch["created_at"].isoformat() if ch.get("created_at") else None,
+        },
+        "paths": [
+            {
+                "uuid": str(p["uuid"]),
+                "channel_id": str(p["channel_id"]),
+                "source": p["source"],
+                "destination": p["destination"],
+                "path": list(p["path"] or []),
+                "slots": int(p["slots"]),
+                "starting_index": int(p["starting_index"]),
+                "required_gsnr": float(p["required_gsnr"]),
+                "calculated_gsnr": float(p["calculated_gsnr"]),
+                "central_frequency": float(p["central_frequency"]),
+                "created_at": p["created_at"].isoformat() if p.get("created_at") else None,
+            }
+            for p in paths
+        ],
+    }
+
+
+def commit_lightpath(
+    link_bitmaps: Dict[str, int],
+    channel_data: Dict[str, Any],
+    path_records: List[Dict[str, Any]],
+) -> str:
+    with get_db_cursor(commit=True) as cur:
+        for link_uuid, new_bitmap in link_bitmaps.items():
+            cur.execute(
+                "UPDATE links SET bitmap = %s WHERE uuid = %s;",
+                (new_bitmap, link_uuid),
+            )
+
+        cur.execute(
+            """
+            INSERT INTO media_channels (
+                name, source, destination, bitrate, slots, bandwidth, channel_aggregated, status
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING uuid;
+            """,
+            (
+                channel_data["name"],
+                channel_data["source"],
+                channel_data["destination"],
+                channel_data["bitrate"],
+                channel_data["slots"],
+                channel_data["bandwidth"],
+                channel_data["channel_aggregated"],
+                channel_data["status"],
+            ),
+        )
+        channel_uuid = str(cur.fetchone()["uuid"])
+
+        for rec in path_records:
+            cur.execute(
+                """
+                INSERT INTO channel_paths (
+                    channel_id, source, destination, path, slots, starting_index,
+                    required_gsnr, calculated_gsnr, central_frequency
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
+                """,
+                (
+                    channel_uuid,
+                    rec["source"],
+                    rec["destination"],
+                    rec["path"],
+                    rec["slots"],
+                    rec["starting_index"],
+                    rec["required_gsnr"],
+                    rec["calculated_gsnr"],
+                    rec["central_frequency"],
+                ),
+            )
+
+    return channel_uuid

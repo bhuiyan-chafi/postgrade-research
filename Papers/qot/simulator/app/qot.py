@@ -18,7 +18,7 @@ from gnpy.topology.request import (
 )
 
 from . import db
-from .enums import terminal_types, add_drop_types, node_types, span_target_length, default_edfa_variety, default_fiber_variety, fiber_loss_coef, min_slot_granularity, band
+from .enums import terminal_types, multiplexer_types, span_target_length, default_edfa_variety, default_fiber_variety, fiber_loss_coef, min_slot_granularity, band
 logger = logging.getLogger("qot.py")
 logging.getLogger("gnpy.topology.request").setLevel(logging.WARNING)
 
@@ -59,12 +59,12 @@ def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
         raise ValueError(f"Device '{device_name}' not found in database.")
     device_type = row["type"].lower()
     type_variety = row["model"]
-    logger.info(
-        f"Detected device-type: [{device_type}] and model: [{type_variety}]")
+    # logger.info(
+    #     f"Detected device-type: [{device_type}] and model: [{type_variety}]")
     if device_type in terminal_types:
-        return node_types["terminal"], type_variety
-    elif device_type in add_drop_types:
-        return node_types["roadm"], type_variety
+        return "Transceiver", type_variety
+    elif device_type in multiplexer_types:
+        return "Roadm", type_variety
     raise ValueError(
         "Device type and variety could not be deteceted, aborting...")
 

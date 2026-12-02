@@ -40,5 +40,21 @@ services:
       - ./app:/app/app
       - ./gnpy:/app/gnpy
 
+  gui:
+    build:
+      context: ./gui
+      dockerfile: Dockerfile
+    container_name: qot_paper_gui
+    restart: always
+    depends_on:
+      - app
+    environment:
+      VITE_API_TARGET: http://app:5000
+    ports:
+      - "${GUI_PORT:-3000}:3000"
+    volumes:
+      - ./gui:/gui
+      - /gui/node_modules
+
 volumes:
   pgdata:

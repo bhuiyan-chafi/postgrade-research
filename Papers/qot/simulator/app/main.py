@@ -27,8 +27,7 @@ TOPOLOGY_GRAPH: Optional[nx.MultiGraph] = None
 
 
 def create_app() -> Flask:
-    template_dir = Path(__file__).parent / "template"
-    app = Flask(__name__, template_folder=str(template_dir))
+    app = Flask(__name__)
 
     # Application configuration
     app.config["SECRET_KEY"] = os.getenv(
@@ -38,8 +37,7 @@ def create_app() -> Flask:
     # Register routes blueprint
     app.register_blueprint(bp)
 
-    logger.info(
-        "Flask application initialized with template folder: %s", template_dir)
+    logger.info("Flask API initialized")
 
     # Initialize NetworkX graph, cache, and run initial path computation upon startup
     try:
@@ -66,5 +64,5 @@ if __name__ == "__main__":
     debug = os.getenv("FLASK_DEBUG", "1") == "1"
 
     logger.info(
-        "GUI available on http://%s:%s (debug=%s)", host, port, debug)
+        "API available on http://%s:%s (debug=%s)", host, port, debug)
     app.run(host=host, port=port, debug=debug)

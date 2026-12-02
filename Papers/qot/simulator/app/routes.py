@@ -1,52 +1,182 @@
 import logging
-from flask import Blueprint, render_template, jsonify, request
+from uuid import UUID
+from flask import Blueprint, jsonify, request
 from . import db
+from . import enums
 from . import helpers
-from . import qot
-from . import qot_engine
 
 logger = logging.getLogger("routes.py")
 bp = Blueprint("main", __name__)
 
 
-@bp.route("/")
-def index():
-    """Main dashboard page."""
-    health = db.check_health()
-    devices = []
-    links = []
-    stats = {
-        "devices_count": 0,
-        "endpoints_count": 0,
-        "links_count": 0,
-        "och_links_count": 0,
-        "oms_links_count": 0,
-    }
+def _endpoint_counts_by_device():
+    counts = {}
+    for e in db.get_endpoints():
+        did = str(e["device_id"])
+        c = counts.setdefault(did, [0, 0])
+        etype = (e.get("endpoint_type") or "").lower()
+        if etype in enums.input_port_types:
+            c[0] += 1
+        elif etype in enums.output_port_types:
+            c[1] += 1
+    return counts
 
-    if health.get("healthy"):
-        try:
-            devices = db.get_devices()
-            links = db.get_links()
-            endpoints = db.get_endpoints()
 
-            stats["devices_count"] = len(devices)
-            stats["endpoints_count"] = len(endpoints)
-            stats["links_count"] = len(links)
-            stats["och_links_count"] = sum(
-                1 for l in links if l.get("link_type") == "och")
-            stats["oms_links_count"] = sum(
-                1 for l in links if l.get("link_type") == "oms")
-        except Exception as err:
-            health["healthy"] = False
-            health["error"] = f"Failed to fetch data: {err}"
+@bp.route("/api/devices-links")
+def api_devices_links():
+    try:
+        ep_counts = _endpoint_counts_by_device()
+        devices = [
+            {
+                "uuid": str(d["uuid"]),
+                "name": d["name"],
+                "type": d["type"],
+                "model": d["model"],
+                "och_count": ep_counts.get(str(d["uuid"]), [0, 0])[0],
+                "oms_count": ep_counts.get(str(d["uuid"]), [0, 0])[1],
+                "total_endpoints": int(d.get("total_endpoints", 0)),
+            }
+            for d in db.get_devices()
+        ]
+        links = [
+            {
+                "uuid": str(l["uuid"]),
+                "name": l["name"],
+                "link_type": l["link_type"],
+                "length": float(l.get("length", 0.0)),
+                "src_device": l["src_device"],
+                "src_endpoint": l["src_endpoint"],
+                "dst_device": l["dst_device"],
+                "dst_endpoint": l["dst_endpoint"],
+                "available_fsus": int(l.get("available_fsus", 0)),
+                "total_fsus": int(l.get("total_fsus", enums.slots)),
+                "occupancy_pct": float(l.get("occupancy_pct", 0.0)),
+            }
+            for l in db.get_links()
+        ]
+        return jsonify({"devices": devices, "links": links})
+    except Exception as err:
+        return jsonify({"devices": [], "links": [], "error": str(err)}), 500
 
-    return render_template(
-        "index.html",
-        health=health,
-        stats=stats,
-        devices=devices,
-        links=links
-    )
+
+@bp.route("/api/topology")
+def api_topology():
+    try:
+        devices = db.get_devices()
+        links = db.get_links()
+        ep_counts = _endpoint_counts_by_device()
+
+        node_category = {}
+        nodes = []
+        for d in devices:
+            dtype = (d.get("type") or "").lower()
+            cat = "terminal" if dtype in enums.terminal_types else "multiplexer"
+            node_category[d["name"]] = cat
+            c = ep_counts.get(str(d["uuid"]), [0, 0])
+            nodes.append({
+                "id": d["name"],
+                "uuid": str(d["uuid"]),
+                "name": d["name"],
+                "type": d["type"],
+                "model": d["model"],
+                "category": cat,
+                "och_count": c[0],
+                "oms_count": c[1],
+                "total_endpoints": int(d.get("total_endpoints", 0)),
+            })
+
+        grouped = {}
+        for l in links:
+            u, v = l["src_device"], l["dst_device"]
+            key = (u, v) if u <= v else (v, u)
+            if key not in grouped:
+                cu = node_category.get(key[0], "multiplexer")
+                cv = node_category.get(key[1], "multiplexer")
+                if {cu, cv} == {"terminal", "multiplexer"}:
+                    edge_cat = "terminal-multiplexer"
+                elif cu == "multiplexer" and cv == "multiplexer":
+                    edge_cat = "multiplexer-multiplexer"
+                else:
+                    edge_cat = "other"
+                grouped[key] = {
+                    "id": f"{key[0]}--{key[1]}",
+                    "source": key[0],
+                    "target": key[1],
+                    "count": 0,
+                    "distance_km": 0.0,
+                    "category": edge_cat,
+                    "link_type": l["link_type"],
+                    "available_fsus": 0,
+                    "total_fsus": 0,
+                }
+            entry = grouped[key]
+            entry["count"] += 1
+            entry["distance_km"] = max(entry["distance_km"], float(l.get("length", 0.0)))
+            entry["available_fsus"] += int(l.get("available_fsus", 0))
+            entry["total_fsus"] += int(l.get("total_fsus", enums.slots))
+
+        edges = [
+            {**e, "label": f"{e['count']}x", "distance_km": round(e["distance_km"], 2)}
+            for e in grouped.values()
+        ]
+        return jsonify({"nodes": nodes, "edges": edges})
+    except Exception as err:
+        return jsonify({"nodes": [], "edges": [], "error": str(err)}), 500
+
+
+@bp.route("/api/stats")
+def api_stats():
+    try:
+        devices = db.get_devices()
+        links = db.get_links()
+        endpoints = db.get_endpoints()
+        return jsonify({
+            "devices_count": len(devices),
+            "transponders_count": sum(1 for d in devices if (d.get("type") or "").lower() in enums.terminal_types),
+            "roadms_count": sum(1 for d in devices if (d.get("type") or "").lower() in enums.multiplexer_types),
+            "endpoints_count": len(endpoints),
+            "och_endpoints_count": sum(1 for e in endpoints if (e.get("endpoint_type") or "").lower() in enums.input_port_types),
+            "oms_endpoints_count": sum(1 for e in endpoints if (e.get("endpoint_type") or "").lower() in enums.output_port_types),
+            "links_count": len(links),
+            "och_links_count": sum(1 for l in links if (l.get("link_type") or "").lower() in enums.input_port_types),
+            "oms_links_count": sum(1 for l in links if (l.get("link_type") or "").lower() not in enums.input_port_types),
+        })
+    except Exception as err:
+        return jsonify({"error": str(err)}), 500
+
+
+@bp.route("/api/lightpaths/stats")
+def api_lightpaths_stats():
+    try:
+        return jsonify(db.get_lightpath_stats())
+    except Exception as err:
+        return jsonify({"active": 0, "inactive": 0, "failed": 0, "error": str(err)}), 500
+
+
+@bp.route("/api/lightpaths/search")
+def api_lightpaths_search():
+    q = request.args.get("q", "")
+    try:
+        items = db.search_lightpaths(q)
+        return jsonify({"items": items})
+    except Exception as err:
+        return jsonify({"items": [], "error": str(err)}), 500
+
+
+@bp.route("/api/lightpaths/<channel_uuid>")
+def api_lightpath_detail(channel_uuid: str):
+    try:
+        UUID(channel_uuid)
+    except ValueError:
+        return jsonify({"error": "Invalid lightpath UUID."}), 400
+
+    try:
+        detail = db.get_lightpath_detail(channel_uuid)
+        if not detail:
+            return jsonify({"error": "Lightpath not found."}), 404
+        return jsonify(detail)
+    except Exception as err:
+        return jsonify({"error": str(err)}), 500
 
 
 @bp.route("/api/health")
@@ -75,16 +205,22 @@ def api_simulate():
             bit_rate=bitrate
         )
 
-        selected_path = path_result.get("selected_path")
-        if not selected_path:
+        selected_paths = path_result.get("selected_paths", [])
+        if not selected_paths:
             return jsonify({
                 "status": "FAILED",
                 "error": f"No physical path found between '{src}' and '{dst}'."
             }), 404
 
-        qot_data = selected_path.get("qot", {})
-        sim_status = "FAILED" if qot_data.get("error") else "SUCCESS"
-
+        qot_data = selected_paths[0].get("qot", {})
+        sim_status = "SUCCESS" if qot_data.get(
+            "is_feasible") and not qot_data.get("error") else "FAILED"
+        # spectrum assignment
+        sa_result = None
+        if sim_status == "SUCCESS":
+            sa_result = helpers.spectrum_assignment(selected_paths)
+            if not sa_result.get("allocated"):
+                sim_status = "FAILED"
         simulation_payload = {
             "status": sim_status,
             "demand": {
@@ -92,16 +228,19 @@ def api_simulate():
                 "destination": dst,
                 "requested_bitrate_gbps": float(bitrate_gbps)
             },
-            "path": {
-                "path_id": selected_path.get("path_id"),
-                "node_path": selected_path.get("node_path"),
-                "hops_count": selected_path.get("hops_count"),
-                "total_length_km": selected_path.get("total_length"),
-                "bottleneck_slots": selected_path.get("bottleneck_slots"),
-                "display": selected_path.get("display"),
-                "hops": selected_path.get("hops", [])
-            },
-            "qot": qot_data
+            "paths": [
+                {
+                    "path_id": p.get("path_id"),
+                    "node_path": p.get("node_path"),
+                    "hops_count": p.get("hops_count"),
+                    "total_length_km": p.get("total_length"),
+                    "bottleneck_slots": p.get("bottleneck_slots"),
+                    "hops": p.get("hops", [])
+                }
+                for p in selected_paths
+            ],
+            "qot": qot_data,
+            "spectrum_assignment": sa_result
         }
 
         return jsonify(simulation_payload)

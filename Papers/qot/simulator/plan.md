@@ -137,3 +137,73 @@ Since we might require more than one path for a transmission, we have to check t
 
 1. the first shortest path considering shortest_path_hops+1 hops should also consider the total distance. For example if the allowed hops are 5 and we have N paths within 4 and 5 hops then we have to check which path is shortest in terms of distance as well. Right now @helpers.py#192 computes the shortest path based on number of maximum available slots. But we need have sort the paths based on distance and then number of slots. For example we sorted all the paths and we get a tie of X km among N paths. We then check the number of highest available paths among those N paths and choose one.
 2. we need to check number of transceivers (also leads to two different parallel paths of the same candidate node path) required for the transmission. For example if the request was for 800Gbps and the passed operational mode only provides 400G then we need to transceivers which means two parallel paths of the same candidate path. Let's say the candidate path is A:1->X:1->Y:1->B:1 but we need two transceivers in that case we choose another path A:2->X:1->Y:1->B:2 keeping the same intermediate nodes.
+
+#### Spectrum Assignment
+
+***We have the path nodes with exact link identifiers***
+In [routes.py#L122-122] we have the list of path required for the lightpath propagation. In[routes.py#L131-131] we will send `selected_paths` and then list all the paths.
+
+```text
+- check required m_slots
+- acquire m_slots
+- calculate channel bandwidth, central frequency (flex-grid)
+- hold the data and proceed with next path
+Once all the path passes we will update the database and cache and store the lightpath as active.
+```
+
+***We have to find the links by their identifier***
+
+We will individually process all the paths by listing their:
+
+- link id
+- current bitmap value. Each link has their current bitmap integer, which can be expanded into total slot width (384) bitmap.
+- for loading the current bitmap we will rely on the graph cache instead of going to the database. Because we will strongly ensure that the Graph Cache is properly updated after each execution.
+- we will load all the links bitmap together in a path and perform an AND operational
+- it will generate a final bitmap where we will see the slots available and used. We will log it, even though it is very long.
+
+***Then we will check for the requirer slots to acquire them across all links***
+
+- because in the selected paths, we also computed `m_slots` that tells us how many slots we need for this path
+- once the check is done, we have to keep the starting index
+- then we have to calculate bandwidth (m_slots * min_slot_granularity), central_frequency (you know how to calculate it using the starting frequency, m_slots and min_slot_granularity)
+- log them
+- keep the acquired slot index for following paths (if we have more than one path within the same links, they cannot acquire same slot indexes)
+- for multiple paths we will go sequentially
+- once the we find continuous and contiguous slots for all paths (one or more) we will perform the final database update, local graph cache update and store the lightpath in database
+
+#### Storing the Lightpath in the Database
+
+When a lightpath is provisioned, we need to store them in the database. This is significant information to understand several facts such as:
+
+- number of channels propagating within the topology
+- network load at physical layer
+- number of free and used client transceivers
+- quality of transmission
+
+Since this part is new we have to create the database model for the lightpaths first. What should be the data-structure for this?
+
+- media_channels: uuid, name, source, destination, bitrate, bandwidth, channel_aggregated (single transceiver or multiple), status
+- channel_paths: uuid, channel_id, source, destination (node:port format), path: (could be an array with all links), slots, starting_index, required_gsnr, calculated_gsnr, central_frequency
+
+### Migrating GUI to TypeScript based solution
+
+Right now the frontend is integrated within `app`. But in future I will have features that will require more advanced features which python `jinja` will not be able to provide. So, I want to define a new app `gui` in `docker-compose` where the entire frontend will be migrated into TypeScript. We can use:
+
+- Vite for the TypeScript scaffolding
+- axios/built in API handler
+- talwindcss for styling
+
+The contents remains same as they are now in `html` files.
+
+### Visualizing the topology
+
+1. create a new endpoint in @routes.py as /topology
+2. generate views
+3. add it in home page nav
+4. in the view use matplot or any other library to display the topology
+5. try to give it a neat view
+6. count parallel links as Nx between two nodes
+7. if the node type matches "enums.py:terminal_types" then set the node color grey otherwise "gradient" like a rainbow
+8. the links between terminal_types -> multiplexer_types will be of red colored
+9. the links between multiplexer_types -> multiplexer_types will be mixed colored (gradient / rainbow)
+10. make the topology moveable and zoomable (floating)
