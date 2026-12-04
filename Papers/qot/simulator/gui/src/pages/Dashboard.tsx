@@ -2,10 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   Cable,
+  CheckCircle2,
+  Cpu,
   Gauge,
   GitFork,
+  Layers,
+  PauseCircle,
+  Radio,
   RefreshCw,
   Router,
+  XCircle,
   Zap,
 } from "lucide-react";
 import { api, subscribeTelemetry } from "../api";
@@ -184,6 +190,121 @@ export default function Dashboard() {
           </div>
           <div className="p-2.5 rounded-lg bg-[#fceee8] text-[#9c4221]">
             <Zap className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Flex Slots Status
+            </div>
+            <div className="text-2xl font-bold text-slate-800 mt-1">
+              {telemetry
+                ? `${telemetry.blocked_slots} / ${telemetry.total_slots}`
+                : "-"}
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              {telemetry ? "In Use / Total FSUs" : "Loading..."}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[#e6f4f6] text-[#1d6b78]">
+            <Layers className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Physical Resources
+            </div>
+            <div className="text-2xl font-bold text-slate-800 mt-1">
+              {telemetry
+                ? `${telemetry.used_transceivers} / ${telemetry.total_transceivers}`
+                : "-"}
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              {telemetry ? "In Use / Total Transceivers" : "Loading..."}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[#faeaf0] text-[#9b2c59]">
+            <Cpu className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <h2 className="text-sm font-bold font-mono text-slate-700">
+          Live Statistics of Media Channels
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Active
+              </div>
+              <div className="text-2xl font-bold text-slate-800 mt-1">
+                {telemetry ? telemetry.active_lightpaths : "-"}
+              </div>
+              <div className="text-xs text-slate-500 mt-0.5">
+                {telemetry ? "Provisioned & Transmitting" : "Loading..."}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#e7f3ee] text-[#276749]">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Inactive
+              </div>
+              <div className="text-2xl font-bold text-slate-800 mt-1">
+                {telemetry ? telemetry.inactive_lightpaths : "-"}
+              </div>
+              <div className="text-xs text-slate-500 mt-0.5">
+                {telemetry ? "Torn Down" : "Loading..."}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#edf1f5] text-[#475569]">
+              <PauseCircle className="w-5 h-5" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Blocked
+              </div>
+              <div className="text-2xl font-bold text-slate-800 mt-1">
+                {telemetry ? telemetry.blocked_lightpaths : "-"}
+              </div>
+              <div className="text-xs text-slate-500 mt-0.5">
+                {telemetry ? "Failed Requests" : "Loading..."}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#f8e9e9] text-[#9b2c2c]">
+              <XCircle className="w-5 h-5" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Total Provisioned Bitrate
+              </div>
+              <div className="text-2xl font-bold text-slate-800 mt-1">
+                {telemetry ? `${telemetry.active_bitrate_tbps} Tbps` : "-"}
+              </div>
+              <div className="text-xs text-slate-500 mt-0.5">
+                {telemetry
+                  ? `${telemetry.active_bitrate_gbps} Gbps Active`
+                  : "Loading..."}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-[#eaf0f6] text-[#3d5a80]">
+              <Radio className="w-5 h-5" />
+            </div>
           </div>
         </div>
       </div>

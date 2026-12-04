@@ -55,6 +55,14 @@ We are going to collect several data. Before knowing the calculations, let us ch
 
     This is also the fastest option, because it always reads 40 rows no matter how many lightpaths are active.
 
+    - ***Number of flex-grid slots***: we already know total number of flex slots available through the whole network. How? The number of total `total_line_links * slots` specified in @enums.py is our total number of slots. Also to check the current consumption we are checking each line with their consumed bits. So, in the live telemetry we have to display that.
+    - ***Physical Resources***: typically is the number of transceivers we have in total and in use. There are several ways to determine that. But we don't have direct way to determine it from the `device_endpoints` table. But if we check `devices` and filter them with the type `[enums](../app/enums.py):terminal_types` we get the transceivers or transponders (prefer the name transceiver). Then we load the endpoints that belongs to each of these devices. Sending the endpoint uuids in `link` tables will give us the links. From that list we have to take the total number and then filter the ones that are in use. But we don't have a status value there. We have it in the graph but not in the database. So there is another way, if the current bitmap is less than $2^384 - 1$ then we determine its in use.
+2. ***Media Channels/Lightpaths***
+
+    Next, we want to display live status of lightpaths that are provisioned, teared down and blocked. The stats are already available in [lightpaths-gui](../gui/src/pages/Lightpaths.tsx). One information we will add with them is the total bitrate in transmission at this moment. For example we will multiply the bitrate of each lightpath with total number. That will give us a bitrate in Gbps but we will present in Tbps.
+
+    Since `media_channels` grows to millions of rows during a simulation, scanning the whole table every second would lag the GUI. Instead, we keep a 1-row counter table (`media_channel_counters`) updated automatically by PostgreSQL statement-level triggers (`INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`), so reading `active`, `inactive`, `failed`, and active bitrate always reads 1 row in `< 1 ms`.
+
 ### Live Updates
 
 The DB triggers fire on every provision and teardown, which can be hundreds of times per second during a simulation. To avoid lagging the dashboard, we will throttle the broadcast: collect the notifications and send at most one telemetry update per second over the WebSocket.
@@ -65,3 +73,6 @@ The telemetry will be displayed in the [gui-dashboard](../gui/src/pages/Dashboar
 
 1. For the `Total Topological Capacity (THz)` we have to create another row and then a column.
 2. Put `Consumed Capacity` next to `Total Topological Capacity` in the same row. Show the consumed THz as the main value and the `% of total` underneath.
+3. create another column next to `Consumed Capacity` as `Flex Slots Status` and display one static value that never changes is the total slots. And then perform the same query that we already have for the consumption but we take the total slots that are in use (marked as 0).
+4. A column as `Physical Resources` display total and consumed.
+5. A new row with title `Live Statistics of Media Channels` and then 4 columns: active, inactive, blocked and total provisioned bitrate.

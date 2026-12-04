@@ -336,6 +336,45 @@
   ],
   "Transceiver": [
     {
+      "type_variety": "user-defined-type-1",
+      "frequency": {
+        "min": 191.35e12,
+        "max": 196.1e12
+      },
+      "mode": [
+        {
+          "format": "mode 1",
+          "baud_rate": 30e9,
+          "OSNR": 11,
+          "bit_rate": 100e9,
+          "roll_off": 0.2,
+          "tx_osnr": 40,
+          "min_spacing": 37.5e9,
+          "cost": 1
+        },
+        {
+          "format": "mode 2",
+          "baud_rate": 65e9,
+          "OSNR": 14,
+          "bit_rate": 200e9,
+          "roll_off": 0.2,
+          "tx_osnr": 40,
+          "min_spacing": 87.5e9,
+          "cost": 2
+        },
+        {
+          "format": "mode 4",
+          "baud_rate": 60e9,
+          "OSNR": 22.4,
+          "bit_rate": 400e9,
+          "roll_off": 0.2,
+          "tx_osnr": 40,
+          "min_spacing": 75e9,
+          "cost": 2
+        }
+      ]
+    },
+    {
       "type_variety": "vendorA_trx-type1",
       "frequency": {
         "min": 191.35e12,

@@ -118,10 +118,20 @@ export interface TopologyResponse {
 
 export interface TelemetryData {
   total_line_links: number;
+  total_slots: number;
   total_topological_capacity_hz: number;
   total_topological_capacity_thz: number;
   blocked_slots: number;
+  available_slots: number;
   consumed_capacity_hz: number;
   consumed_capacity_thz: number;
   consumed_capacity_pct: number;
+  total_transceivers: number;
+  used_transceivers: number;
+  available_transceivers: number;
+  active_lightpaths: number;
+  inactive_lightpaths: number;
+  blocked_lightpaths: number;
+  active_bitrate_gbps: number;
+  active_bitrate_tbps: number;
 }

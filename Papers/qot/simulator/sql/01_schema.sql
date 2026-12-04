@@ -5,6 +5,7 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- Drop existing tables if re-initializing
+DROP TABLE IF EXISTS media_channel_counters CASCADE;
 DROP TABLE IF EXISTS channel_paths CASCADE;
 DROP TABLE IF EXISTS media_channels CASCADE;
 DROP TABLE IF EXISTS links CASCADE;
@@ -84,6 +85,16 @@ CREATE INDEX idx_links_dst_uuid ON links(dst_uuid);
 CREATE INDEX idx_links_type ON links(type);
 CREATE INDEX idx_media_channels_status ON media_channels(status);
 CREATE INDEX idx_channel_paths_channel_id ON channel_paths(channel_id);
+
+-- 6. Live Telemetry Counter Table (1-row fast lookup)
+CREATE TABLE media_channel_counters (
+    id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    active_count BIGINT NOT NULL DEFAULT 0,
+    inactive_count BIGINT NOT NULL DEFAULT 0,
+    failed_count BIGINT NOT NULL DEFAULT 0,
+    active_bitrate_gbps NUMERIC(20, 2) NOT NULL DEFAULT 0.00
+);
+INSERT INTO media_channel_counters (id) VALUES (1);
 
 -- Telemetry LISTEN/NOTIFY triggers
 CREATE OR REPLACE FUNCTION notify_telemetry_update()
