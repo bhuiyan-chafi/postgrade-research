@@ -243,10 +243,10 @@ def quality_of_transmission(
                        set_connector_losses = True, verbose = False)
 
         # Evaluate candidate modes with dynamic WDM comb spacing = max(50 GHz, M * 12.5 GHz, min_spacing)
-        final_path = None
-        selected_mode_info = None
-        service_req = None
-        used_srv_spacing = ref_spacing
+        primary_result: Optional[Dict[str, Any]] = None
+        last_result: Optional[Dict[str, Any]] = None
+        evaluated_modes: List[Dict[str, Any]] = []
+        sys_margin = sim_equipment["SI"]["default"].sys_margins
 
         for cand_mode in active_modes:
             cand_spacing = calculate_mode_spacing(
@@ -291,119 +291,117 @@ def quality_of_transmission(
             else:
                 cand_path, cand_mode_info = opt_res, None
 
-            final_path = cand_path
-            selected_mode_info = cand_mode_info
-            service_req = cand_req
-            used_srv_spacing = cand_spacing
+            if not cand_path or not cand_mode_info:
+                if primary_result is None:
+                    required_gsnr = round(
+                        float(cand_mode.get("OSNR", 0.0)) + float(sys_margin), 2)
+                    logger.info(
+                        "mode : %s, computed_gsnr : %s, required_gsnr : %s",
+                        cand_mode.get("format", "unknown"),
+                        None,
+                        required_gsnr,
+                    )
+                continue
 
-            if cand_path and cand_mode_info and not getattr(cand_req, "blocking_reason", None):
-                break
+            selected_format = cand_mode_info.get("format", "unknown")
+            selected_bitrate = float(cand_mode_info.get("bit_rate", bit_rate))
+            selected_baud_rate = float(cand_mode_info.get(
+                "baud_rate", si_default.baud_rate))
+            selected_roll_off = float(cand_mode_info.get(
+                "roll_off", si_default.roll_off))
+            selected_min_osnr = float(cand_mode_info.get("OSNR", 11.0))
+            required_transceivers = max(
+                1, math.ceil(bit_rate / selected_bitrate)) if selected_bitrate > 0 else 1
+            signal_bw = selected_baud_rate * (1.0 + selected_roll_off)
+            m_slots = max(1, int(math.ceil(signal_bw / min_slot_granularity)))
+            effective_spacing_ghz = (m_slots * min_slot_granularity) / 1e9
 
-            snr_01nm = getattr(
-                cand_path[-1], "snr_01nm", None) if cand_path else None
-            snr_array = snr_01nm if snr_01nm is not None else (
-                getattr(cand_path[-1], "snr", None) if cand_path else None)
-            computed_gsnr = round(float(min(snr_array)), 2) if snr_array is not None and len(
-                snr_array) > 0 else None
-            required_gsnr = round(
-                float(cand_mode.get("OSNR", 0.0)) + float(si_default.sys_margins), 2)
-            logger.info(
-                "mode : %s, computed_gsnr : %s, required_gsnr : %s",
-                cand_mode.get("format", "unknown"),
-                computed_gsnr,
-                required_gsnr,
-            )
+            dst_node = cand_path[-1]
+            snr_01nm = getattr(dst_node, "snr_01nm", None)
+            snr_array = snr_01nm if snr_01nm is not None else getattr(
+                dst_node, "snr", [0.0])
+            osnr_01nm = getattr(dst_node, "osnr_ase_01nm", None)
+            osnr_array = osnr_01nm if osnr_01nm is not None else [0.0]
+            propagated_nch = len(snr_array) if hasattr(snr_array, "__len__") else 1
 
-        if not final_path or not selected_mode_info:
+            final_gsnr_01nm = float(min(snr_array))
+            final_osnr_01nm = float(min(osnr_array))
+            chromatic_dispersion = float(
+                dst_node.chromatic_dispersion[-1]) if hasattr(dst_node, "chromatic_dispersion") else 0.0
+            pmd = float(dst_node.pmd[-1]) if hasattr(dst_node, "pmd") else 0.0
+            latency = float(
+                dst_node.latency[-1]) if hasattr(dst_node, "latency") else 0.0
+
+            required_threshold = selected_min_osnr + sys_margin
+            snr_margin = final_gsnr_01nm - required_threshold
+            is_feasible = (final_gsnr_01nm >= required_threshold) and not getattr(
+                cand_req, "blocking_reason", None)
+            path_trace = [
+                f"{el.__class__.__name__}({getattr(el, 'uid', '')})" for el in cand_path]
+
+            mode_result: Dict[str, Any] = {
+                "is_feasible": is_feasible,
+                "source": source,
+                "destination": destination,
+                "requested_bit_rate_gbps": round(bit_rate / 1e9, 2),
+                "selected_mode": {
+                    "format": selected_format,
+                    "achieved_bit_rate_hz": selected_bitrate,
+                    "achieved_bit_rate_gbps": round(selected_bitrate / 1e9, 2),
+                    "baud_rate_gbaud": round(selected_baud_rate / 1e9, 2),
+                    "signal_bandwidth_ghz": round(signal_bw / 1e9, 2),
+                    "min_required_osnr_db": round(selected_min_osnr, 2),
+                    "system_margin_db": round(sys_margin, 2),
+                    "required_gsnr_threshold_db": round(required_threshold, 2)
+                },
+                "spectrum_allocation": {
+                    "optical_band": band.upper(),
+                    "slot_granularity_ghz": round(min_slot_granularity / 1e9, 2),
+                    "m_slots": m_slots,
+                    "total_channel_width_ghz": round(effective_spacing_ghz, 2),
+                    "propagation_spacing_ghz": round(cand_spacing / 1e9, 2),
+                    "propagated_channels": propagated_nch,
+                },
+                "metrics": {
+                    "final_gsnr_01nm_db": round(final_gsnr_01nm, 2),
+                    "final_osnr_ase_01nm_db": round(final_osnr_01nm, 2),
+                    "snr_margin_db": round(snr_margin, 2),
+                    "required_transceivers": required_transceivers,
+                    "chromatic_dispersion_ps_per_nm": round(chromatic_dispersion, 2),
+                    "pmd_ps": round(pmd, 2),
+                    "latency_ms": round(latency, 3),
+                },
+                "path_elements_count": len(cand_path),
+                "path_sequence": path_trace,
+            }
+            evaluated_modes.append(mode_result)
+
+            if primary_result is None:
+                if is_feasible:
+                    primary_result = deepcopy(mode_result)
+                else:
+                    last_result = deepcopy(mode_result)
+                    logger.info(
+                        "mode : %s, computed_gsnr : %s, required_gsnr : %s",
+                        cand_mode.get("format", "unknown"),
+                        round(final_gsnr_01nm, 2),
+                        round(required_threshold, 2),
+                    )
+
+        result = primary_result if primary_result is not None else last_result
+        if result is None:
             infeasible_res = {
                 "is_feasible": False,
                 "error": "No feasible transceiver mode satisfies transmission requirements.",
+                "evaluated_modes": [],
             }
             QOT_CACHE[cache_key] = deepcopy(infeasible_res)
             return infeasible_res
 
-        selected_format = selected_mode_info.get("format", "unknown")
-        selected_bitrate = float(selected_mode_info.get(
-            "bit_rate", bit_rate))
-        selected_baud_rate = float(selected_mode_info.get(
-            "baud_rate", si_default.baud_rate))
-        selected_roll_off = float(selected_mode_info.get(
-            "roll_off", si_default.roll_off))
-        selected_min_osnr = float(selected_mode_info.get("OSNR", 11.0))
-        # calcualting number of transceivers
-        "at this point we will check the selected operational-mode bitrate and our requested bitrate. If they are equal we send required_transceivers=1 otherwise bitrate/selected_bitrate"
-        required_transceivers = max(
-            1, math.ceil(bit_rate / selected_bitrate)) if selected_bitrate > 0 else 1
-        # calculate spectrum slots M
-        "we already calcualted M slots in calculate_mode_spacing() but that was before selecting a mode. When we selected a mode, we have a new baud-rate and we need to know how many slots we need based on that."
-        signal_bw = selected_baud_rate * (1.0 + selected_roll_off)
-        logger.info(f"Computed bandwidth: {signal_bw / 1e9}GHz")
-        m_slots = max(1, int(math.ceil(signal_bw / min_slot_granularity)))
-        logger.info(f"Required flex-grid slots: {m_slots}")
-        effective_spacing_ghz = (m_slots * min_slot_granularity) / 1e9
-        logger.info(f"Final effective bandwidth: {effective_spacing_ghz}")
-        # extract physical simulation metrics from destination transceiver node
-        dst_node = final_path[-1]
-        snr_01nm = getattr(dst_node, "snr_01nm", None)
-        snr_array = snr_01nm if snr_01nm is not None else getattr(
-            dst_node, "snr", [0.0])
-        osnr_01nm = getattr(dst_node, "osnr_ase_01nm", None)
-        osnr_array = osnr_01nm if osnr_01nm is not None else [0.0]
-        propagated_nch = len(snr_array) if hasattr(snr_array, "__len__") else 1
-
-        final_gsnr_01nm = float(min(snr_array))
-        final_osnr_01nm = float(min(osnr_array))
-        chromatic_dispersion = float(
-            dst_node.chromatic_dispersion[-1]) if hasattr(dst_node, "chromatic_dispersion") else 0.0
-        pmd = float(dst_node.pmd[-1]) if hasattr(dst_node, "pmd") else 0.0
-        latency = float(
-            dst_node.latency[-1]) if hasattr(dst_node, "latency") else 0.0
-
-        sys_margin = sim_equipment["SI"]["default"].sys_margins
-        required_threshold = selected_min_osnr + sys_margin
-        snr_margin = final_gsnr_01nm - required_threshold
-        is_feasible = (final_gsnr_01nm >= required_threshold) and not getattr(
-            service_req, "blocking_reason", None)
-
-        # Trace path elements
-        path_trace = [
-            f"{el.__class__.__name__}({getattr(el, 'uid', '')})" for el in final_path]
-
-        result: Dict[str, Any] = {
-            "is_feasible": is_feasible,
-            "source": source,
-            "destination": destination,
-            "requested_bit_rate_gbps": round(bit_rate / 1e9, 2),
-            "selected_mode": {
-                "format": selected_format,
-                "achieved_bit_rate_gbps": round(selected_bitrate / 1e9, 2),
-                "baud_rate_gbaud": round(selected_baud_rate / 1e9, 2),
-                "signal_bandwidth_ghz": round(signal_bw / 1e9, 2),
-                "min_required_osnr_db": round(selected_min_osnr, 2),
-                "system_margin_db": round(sys_margin, 2),
-                "required_gsnr_threshold_db": round(required_threshold, 2)
-            },
-            "spectrum_allocation": {
-                "optical_band": band.upper(),
-                "slot_granularity_ghz": round(min_slot_granularity / 1e9, 2),
-                "m_slots": m_slots,
-                "total_channel_width_ghz": round(effective_spacing_ghz, 2),
-                "propagation_spacing_ghz": round(used_srv_spacing / 1e9, 2),
-                "propagated_channels": propagated_nch,
-            },
-            "metrics": {
-                "final_gsnr_01nm_db": round(final_gsnr_01nm, 2),
-                "final_osnr_ase_01nm_db": round(final_osnr_01nm, 2),
-                "snr_margin_db": round(snr_margin, 2),
-                "required_transceivers": required_transceivers,
-                "chromatic_dispersion_ps_per_nm": round(chromatic_dispersion, 2),
-                "pmd_ps": round(pmd, 2),
-                "latency_ms": round(latency, 3),
-            },
-            "path_elements_count": len(final_path),
-            "path_sequence": path_trace,
-        }
-        logger.info(f"Transmission Feasibility: {is_feasible}")
+        logger.info(f"Computed bandwidth: {result['selected_mode']['signal_bandwidth_ghz']}GHz")
+        logger.info(f"Required flex-grid slots: {result['spectrum_allocation']['m_slots']}")
+        logger.info(f"Final effective bandwidth: {result['spectrum_allocation']['total_channel_width_ghz']}")
+        logger.info(f"Transmission Feasibility: {result['is_feasible']}")
         logger.info(
             "Selected Mode: %s (%.1f Gbaud, Achieved: %.1f Gbps)",
             result["selected_mode"]["format"],
@@ -429,6 +427,7 @@ def quality_of_transmission(
             result["metrics"]["pmd_ps"],
             result["metrics"]["latency_ms"],
         )
+        result["evaluated_modes"] = evaluated_modes
         QOT_CACHE[cache_key] = deepcopy(result)
         return result
 

@@ -2,16 +2,26 @@ import logging
 import itertools
 import time
 import uuid
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 import networkx as nx
 
 from . import db
-from .enums import f_min, min_slot_granularity, slots, link_status, input_port_types
+from .enums import (
+    f_min,
+    min_slot_granularity,
+    slots,
+    link_status,
+    input_port_types,
+    load_in_percentage,
+    terminal_types,
+)
 from .qot import quality_of_transmission, reset_device_type_cache
+from telemetry.helpers import get_path_load
 
 logger = logging.getLogger("helpers.py")
 
 TOPOLOGY_GRAPH: Optional[nx.MultiGraph] = None
+CACHED_TOPOLOGY_PATHS: List[List[str]] = []
 
 
 def create_graph_networkx() -> nx.MultiGraph:
@@ -102,6 +112,87 @@ def update_graph_from_db() -> nx.MultiGraph:
         data["status"] = status
 
     return TOPOLOGY_GRAPH
+
+
+def get_terminal_nodes(G: Optional[nx.MultiGraph] = None) -> List[str]:
+    graph = G if G is not None else TOPOLOGY_GRAPH
+    if graph is None:
+        return []
+    return sorted(
+        node
+        for node, data in graph.nodes(data=True)
+        if (data.get("type") or "").lower() in terminal_types
+    )
+
+
+def get_terminal_pair_permutations(
+    G: Optional[nx.MultiGraph] = None,
+) -> List[Tuple[str, str]]:
+    graph = G if G is not None else TOPOLOGY_GRAPH
+    if graph is None:
+        return []
+
+    terminal_nodes = get_terminal_nodes(graph)
+    pairs: List[Tuple[str, str]] = []
+    seen: set[Tuple[str, str]] = set()
+    for src, dst in itertools.permutations(terminal_nodes, 2):
+        key = (src, dst) if src <= dst else (dst, src)
+        if key in seen:
+            continue
+        seen.add(key)
+        pairs.append((src, dst))
+    return pairs
+
+
+def initialize_topology_paths(
+    G: Optional[nx.MultiGraph] = None,
+) -> List[List[str]]:
+    global CACHED_TOPOLOGY_PATHS
+    graph = G if G is not None else TOPOLOGY_GRAPH
+    if graph is None:
+        CACHED_TOPOLOGY_PATHS = []
+        return CACHED_TOPOLOGY_PATHS
+
+    simple_G = nx.Graph(graph)
+    hop_min_len: Dict[Tuple[str, str], float] = {}
+    for u, v in simple_G.edges():
+        min_len = min(float(d.get("length", 0.0)) for d in graph[u][v].values())
+        hop_min_len[(u, v)] = min_len
+        hop_min_len[(v, u)] = min_len
+
+    paths: List[List[str]] = []
+    for src, dst in get_terminal_pair_permutations(graph):
+        try:
+            shortest_node_path = nx.shortest_path(simple_G, source=src, target=dst)
+        except nx.NetworkXNoPath:
+            continue
+        max_hops = (len(shortest_node_path) - 1) + 1
+        candidates = list(
+            nx.all_simple_paths(simple_G, source=src, target=dst, cutoff=max_hops)
+        )
+        if not candidates:
+            continue
+        best_path = min(
+            candidates,
+            key=lambda p: (
+                round(
+                    sum(hop_min_len[(p[i], p[i + 1])] for i in range(len(p) - 1)),
+                    2,
+                ),
+                len(p) - 1,
+                p,
+            ),
+        )
+        paths.append(best_path)
+
+    CACHED_TOPOLOGY_PATHS = paths
+    return CACHED_TOPOLOGY_PATHS
+
+
+def get_cached_topology_paths() -> List[List[str]]:
+    if not CACHED_TOPOLOGY_PATHS and TOPOLOGY_GRAPH is not None:
+        return initialize_topology_paths(TOPOLOGY_GRAPH)
+    return CACHED_TOPOLOGY_PATHS
 
 
 def print_graph() -> None:
@@ -265,10 +356,24 @@ def select_additional_paths(
     return additional
 
 
+def _has_free_endpoint_hops(G: nx.MultiGraph, node_path: List[str]) -> bool:
+    for i in range(len(node_path) - 1):
+        edges = G[node_path[i]][node_path[i + 1]].values()
+        is_client_hop = any(
+            (d.get("type") or "").lower() in input_port_types for d in edges
+        )
+        if is_client_hop and not any(
+            d.get("status") != link_status["full"] for d in edges
+        ):
+            return False
+    return True
+
+
 def compute_path(
     src: str,
     dst: str,
     bit_rate: float = 0,
+    test_case: str = "economic",
 ) -> Dict[str, Any]:
     G = TOPOLOGY_GRAPH
     if G is None:
@@ -282,7 +387,18 @@ def compute_path(
     try:
         shortest_node_path = nx.shortest_path(G, source=src, target=dst)
     except nx.NetworkXNoPath:
-        raise ValueError(f"No path found, aborting....")
+        return {
+            "source": src,
+            "destination": dst,
+            "node_paths": [],
+            "total_node_paths": 0,
+            "total_parallel_paths": 0,
+            "selected_path": None,
+            "selected_paths": [],
+            "fallback_paths": [],
+            "parallel_paths": [],
+            "blocking_reason": "path",
+        }
 
     shortest_hops = len(shortest_node_path) - 1
     max_hops = shortest_hops + 1
@@ -310,6 +426,8 @@ def compute_path(
 
     # evaluate QoT with GNPy
     selected_paths: List[Dict[str, Any]] = []
+    fallback_paths: List[Dict[str, Any]] = []
+    blocking_reason: Optional[str] = None
     if selected_path:
         qot_result = quality_of_transmission(
             selected_path=selected_path,
@@ -322,6 +440,7 @@ def compute_path(
         if qot_result.get("is_feasible"):
             required_transceivers = qot_result["metrics"]["required_transceivers"]
             m_slots = qot_result["spectrum_allocation"]["m_slots"]
+            primary_feasible = True
             if required_transceivers > 1:
                 additional = select_additional_paths(
                     selected_path=selected_path,
@@ -330,29 +449,86 @@ def compute_path(
                     m_slots=m_slots,
                 )
                 if len(additional) < required_transceivers - 1:
-                    qot_result["is_feasible"] = False
-                    qot_result["error"] = (
-                        f"Insufficient parallel paths: required {required_transceivers}, "
-                        f"available {1 + len(additional)}."
-                    )
+                    primary_feasible = False
                 else:
                     selected_paths.extend(additional)
-            # logging all the paths
-            # for idx, sp in enumerate(selected_paths, start=1):
-            #     hops = sp["hops"]
-            #     if len(hops) >= 3:
-            #         parts = [
-            #             f"{hops[0]['src_device']}:{hops[0]['from_port']}",
-            #             *[f"{h['src_device']}:{h['from_port']}" for h in hops[1:-1]],
-            #             f"{hops[-2]['dst_device']}:{hops[-2]['to_port']}",
-            #             f"{hops[-1]['dst_device']}:{hops[-1]['to_port']}",
-            #         ]
-            #     else:
-            #         parts = [
-            #             *[f"{h['src_device']}:{h['from_port']}" for h in hops],
-            #             f"{hops[-1]['dst_device']}:{hops[-1]['to_port']}",
-            #         ]
-            #     logger.info(f"Path[{idx}]: {'->'.join(parts)}")
+
+            if test_case == "resourceful":
+                path_load = get_path_load(selected_path)
+                if path_load["load_pct"] >= load_in_percentage["high"]:
+                    req_hz = int(round(bit_rate))
+                    primary_hz = int(round(float(qot_result["selected_mode"].get(
+                        "achieved_bit_rate_hz",
+                        float(qot_result["selected_mode"]["achieved_bit_rate_gbps"]) * 1e9,
+                    ))))
+                    primary_total_slots = required_transceivers * m_slots
+
+                    alt_candidates = []
+                    for alt in qot_result.get("evaluated_modes", []):
+                        if not alt.get("is_feasible"):
+                            continue
+                        alt_hz = int(round(float(alt["selected_mode"].get(
+                            "achieved_bit_rate_hz",
+                            float(alt["selected_mode"]["achieved_bit_rate_gbps"]) * 1e9,
+                        ))))
+                        if alt_hz <= 0 or alt_hz >= primary_hz or req_hz % alt_hz != 0:
+                            continue
+                        k = req_hz // alt_hz
+                        alt_m_slots = int(alt["spectrum_allocation"]["m_slots"])
+                        if k * alt_m_slots < primary_total_slots:
+                            alt_candidates.append((k * alt_m_slots, k, alt_m_slots, alt))
+
+                    alt_candidates.sort(key=lambda item: (item[0], item[1]))
+                    for _, k, alt_m_slots, alt in alt_candidates:
+                        if selected_path["bottleneck_slots"] < alt_m_slots:
+                            continue
+                        alt_additional = select_additional_paths(
+                            selected_path=selected_path,
+                            all_parallel_paths=all_parallel_paths,
+                            required_transceivers=k,
+                            m_slots=alt_m_slots,
+                        )
+                        if len(alt_additional) == k - 1:
+                            if primary_feasible:
+                                fallback_paths = [
+                                    {**selected_path, "qot": qot_result},
+                                    *selected_paths[1:],
+                                ]
+                            alt_qot = {
+                                **alt,
+                                "metrics": {**alt["metrics"], "required_transceivers": k},
+                                "evaluated_modes": qot_result.get("evaluated_modes", []),
+                            }
+                            selected_path["qot"] = alt_qot
+                            selected_paths = [selected_path, *alt_additional]
+                            primary_feasible = True
+                            break
+
+            if not primary_feasible:
+                trx_only_additional = select_additional_paths(
+                    selected_path=selected_path,
+                    all_parallel_paths=all_parallel_paths,
+                    required_transceivers=required_transceivers,
+                    m_slots=0,
+                )
+                blocking_reason = (
+                    "path"
+                    if len(trx_only_additional) < required_transceivers - 1
+                    else "spectrum"
+                )
+                qot_result["is_feasible"] = False
+                qot_result["error"] = (
+                    f"Insufficient parallel paths: required {required_transceivers}, "
+                    f"available {len(selected_paths)}."
+                )
+        else:
+            blocking_reason = "path"
+    else:
+        blocking_reason = (
+            "spectrum"
+            if node_paths and any(_has_free_endpoint_hops(G, np) for np in node_paths)
+            else "path"
+        )
 
     return {
         "source": src,
@@ -362,7 +538,9 @@ def compute_path(
         "total_parallel_paths": len(all_parallel_paths),
         "selected_path": selected_path,
         "selected_paths": selected_paths,
-        "parallel_paths": all_parallel_paths
+        "fallback_paths": fallback_paths,
+        "parallel_paths": all_parallel_paths,
+        "blocking_reason": blocking_reason,
     }
 
 

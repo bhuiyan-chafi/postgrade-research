@@ -58,7 +58,11 @@ def main() -> None:
         set_network_load()
         for idx, erlang in enumerate(parameters.erlangs):
             write_erlang_header(output_path, erlang)
-            stats = run_erlang_simulation(erlang, output_path=output_path)
+            stats = run_erlang_simulation(
+                erlang,
+                test_case=test_case,
+                output_path=output_path,
+            )
             write_erlang_result(output_path, stats)
             logger.info(
                 "Erlang %s: provisioned=%d, failed=%d",

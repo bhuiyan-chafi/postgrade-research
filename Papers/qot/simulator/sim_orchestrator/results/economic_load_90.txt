@@ -1,0 +1,9 @@
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=500
+============================================================
+
+[10000/100000] successful_requests=2476, blocked_requests=7524
+[20000/100000] successful_requests=4857, blocked_requests=15143
+[30000/100000] successful_requests=7290, blocked_requests=22710
+[40000/100000] successful_requests=9683, blocked_requests=30317
+[50000/100000] successful_requests=12036, blocked_requests=37964

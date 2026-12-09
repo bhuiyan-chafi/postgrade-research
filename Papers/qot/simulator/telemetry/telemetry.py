@@ -23,6 +23,7 @@ def collect_telemetry() -> Dict[str, Any]:
     data.update(helpers.get_network_capacity())
     data.update(helpers.get_physical_resources())
     data.update(helpers.get_media_channel_stats())
+    data.update(helpers.get_top_loaded_paths(limit=20))
     return data
 
 

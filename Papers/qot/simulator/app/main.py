@@ -2,7 +2,7 @@
 Main entry point for Optical Network Simulator Flask Application.
 """
 
-from app.helpers import create_graph_networkx
+from app.helpers import create_graph_networkx, initialize_topology_paths
 from app.routes import bp
 import os
 import logging
@@ -49,6 +49,7 @@ def create_app() -> Flask:
             logger.info(
                 "Didn't receive any graph grom `create_graph_networkx(), aborting....`")
             sys.exit(1)
+        initialize_topology_paths(TOPOLOGY_GRAPH)
     except Exception as err:
         logger.error(
             "Failed during startup graph/path initialization: %s", err)

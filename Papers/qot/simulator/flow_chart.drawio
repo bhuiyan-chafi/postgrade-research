@@ -1,6 +1,6 @@
 <mxfile host="Electron">
   <diagram name="algo" id="oeyY2iKxN0EhTDEXSiXr">
-    <mxGraphModel dx="817" dy="487" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+    <mxGraphModel dx="335" dy="195" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -269,6 +269,11 @@
         <mxCell id="G4k3H4gpnJTf6HF8ZZXK-15" connectable="0" parent="8ZXj5KwVdCqEZHRT4cFi-87" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];labelBackgroundColor=default;fontColor=#006600;fontStyle=1" value="&lt;div&gt;&lt;span style=&quot;font-size: 8px; font-family: Verdana; background-color: light-dark(#ffffff, var(--ge-dark-color, #121212)); color: light-dark(rgb(0, 102, 0), rgb(111, 199, 111));&quot;&gt;Single Transceiver&lt;/span&gt;&lt;/div&gt;" vertex="1">
           <mxGeometry relative="1" x="-0.3446" y="-2" as="geometry">
             <mxPoint x="34" y="153" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="cioHnv1LPEqlVGX-sPoR-1" connectable="0" parent="8ZXj5KwVdCqEZHRT4cFi-87" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];labelBackgroundColor=default;rotation=-90;" value="&lt;font face=&quot;Verdana&quot; style=&quot;font-size: 8px;&quot;&gt;test-case = resourceful&lt;/font&gt;" vertex="1">
+          <mxGeometry relative="1" x="-0.3446" y="-2" as="geometry">
+            <mxPoint x="90" y="25" as="offset" />
           </mxGeometry>
         </mxCell>
         <mxCell id="8ZXj5KwVdCqEZHRT4cFi-89" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#f8cecc;strokeColor=#b85450;spacing=2;verticalAlign=middle;fontFamily=Verdana;" value="&lt;div style=&quot;line-height: 80%;&quot;&gt;&lt;span style=&quot;font-size: 8px;&quot;&gt;1. Same intermediate nodes and links&lt;/span&gt;&lt;/div&gt;" vertex="1">

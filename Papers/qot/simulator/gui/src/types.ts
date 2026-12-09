@@ -116,6 +116,18 @@ export interface TopologyResponse {
   error?: string;
 }
 
+export interface PathLoadItem {
+  rank?: number;
+  source: string;
+  destination: string;
+  node_path: string[];
+  hops_count: number;
+  total_slots: number;
+  free_slots: number;
+  consumed_slots: number;
+  load_pct: number;
+}
+
 export interface TelemetryData {
   total_line_links: number;
   total_slots: number;
@@ -134,4 +146,7 @@ export interface TelemetryData {
   blocked_lightpaths: number;
   active_bitrate_gbps: number;
   active_bitrate_tbps: number;
+  terminal_nodes?: string[];
+  total_cached_paths: number;
+  top_loaded_paths: PathLoadItem[];
 }

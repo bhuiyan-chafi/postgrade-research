@@ -5,6 +5,7 @@ import type {
   LightpathDetail,
   LightpathStats,
   LightpathSummary,
+  PathLoadItem,
   TelemetryData,
   TopologyResponse,
 } from "./types";
@@ -36,6 +37,10 @@ export const api = {
   getLightpathDetail: (uuid: string) =>
     requestJson<LightpathDetail>(`/api/lightpaths/${encodeURIComponent(uuid)}`),
   getTelemetry: () => requestJson<TelemetryData>("/api/telemetry"),
+  getPathLoad: (src: string, dst: string) =>
+    requestJson<PathLoadItem>(
+      `/api/telemetry/path-load?src=${encodeURIComponent(src)}&dst=${encodeURIComponent(dst)}`
+    ),
 };
 
 export function subscribeTelemetry(

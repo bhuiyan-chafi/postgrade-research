@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, request
 from . import db
 from . import enums
 from . import helpers
+from telemetry.telemetry import broadcast_telemetry
 from telemetry.telemetry_routes import telemetry_bp
 
 logger = logging.getLogger("routes.py")
@@ -195,6 +196,7 @@ def api_health():
 def api_update_graph():
     try:
         G = helpers.update_graph_from_db()
+        broadcast_telemetry()
         return jsonify({
             "status": "SUCCESS",
             "nodes": G.number_of_nodes(),
@@ -211,13 +213,17 @@ def api_provision():
         bitrate_gbps = 0.0
         src = ""
         dst = ""
+        test_case = "economic"
         if request.method == "POST":
             data = request.get_json(silent=True) or {}
             bitrate_gbps = float(data.get("bitrate", 0))
             src = data.get("src", "")
             dst = data.get("dst", "")
+            test_case = str(data.get("test_case") or "economic").strip().lower()
         if not src or not dst or bitrate_gbps <= 0:
             return jsonify({"status": "FAILED", "error": "Invalid src, dst, or bitrate."}), 400
+        if test_case not in ("economic", "resourceful"):
+            return jsonify({"status": "FAILED", "error": f"Invalid test_case '{test_case}'."}), 400
 
         bitrate = float(bitrate_gbps) * 1e9
         logger.info(f"Simulating for {src}->{dst} with {bitrate_gbps}Gbps")
@@ -225,14 +231,17 @@ def api_provision():
         path_result = helpers.compute_path(
             src=src,
             dst=dst,
-            bit_rate=bitrate
+            bit_rate=bitrate,
+            test_case=test_case,
         )
 
         selected_paths = path_result.get("selected_paths", [])
         if not selected_paths:
+            blocking_reason = path_result.get("blocking_reason") or "path"
             failed_uuid = db.record_failed_lightpath(src, dst, bitrate_gbps)
             return jsonify({
                 "status": "FAILED",
+                "blocking_reason": blocking_reason,
                 "channel_uuid": failed_uuid,
                 "error": f"No available path found between '{src}' and '{dst}'."
             })
@@ -240,12 +249,26 @@ def api_provision():
         qot_data = selected_paths[0].get("qot", {})
         sim_status = "SUCCESS" if qot_data.get(
             "is_feasible") and not qot_data.get("error") else "FAILED"
+        blocking_reason = (
+            None
+            if sim_status == "SUCCESS"
+            else (path_result.get("blocking_reason") or "path")
+        )
         # spectrum assignment
         sa_result = None
         if sim_status == "SUCCESS":
             sa_result = helpers.spectrum_assignment(selected_paths)
             if not sa_result.get("allocated"):
-                sim_status = "FAILED"
+                fallback_paths = path_result.get("fallback_paths") or []
+                if fallback_paths:
+                    fallback_sa = helpers.spectrum_assignment(fallback_paths)
+                    if fallback_sa.get("allocated"):
+                        selected_paths = fallback_paths
+                        qot_data = selected_paths[0].get("qot", {})
+                        sa_result = fallback_sa
+                if not sa_result.get("allocated"):
+                    sim_status = "FAILED"
+                    blocking_reason = "spectrum"
 
         failed_uuid = None
         if sim_status == "FAILED":
@@ -253,6 +276,7 @@ def api_provision():
 
         simulation_payload = {
             "status": sim_status,
+            "blocking_reason": blocking_reason,
             "channel_uuid": (
                 sa_result.get("channel_uuid") if sim_status == "SUCCESS" and sa_result else failed_uuid
             ),

@@ -7,7 +7,11 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
-import parameters
+
+if __package__:
+    from . import parameters
+else:
+    import parameters
 
 ORCHESTRATOR_DIR = Path(__file__).resolve().parent
 ROOT_DIR = ORCHESTRATOR_DIR.parent
@@ -132,10 +136,15 @@ def reset_topology(apply_initial_load: bool = True) -> None:
         refresh_app_graph_cache()
 
 
-def provision_lightpath(src: str, dst: str, bitrate: float) -> Dict[str, Any]:
+def provision_lightpath(
+    src: str,
+    dst: str,
+    bitrate: float,
+    test_case: str = "economic",
+) -> Dict[str, Any]:
     return _api.post_json(
         "/api/provision",
-        {"src": src, "dst": dst, "bitrate": bitrate},
+        {"src": src, "dst": dst, "bitrate": bitrate, "test_case": test_case},
     )
 
 
@@ -145,6 +154,7 @@ def teardown_lightpath(channel_uuid: str) -> Dict[str, Any]:
 
 def run_erlang_simulation(
     erlang: float,
+    test_case: str = "economic",
     output_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     arrival_rate = float(erlang) / float(parameters.holding_time)
@@ -159,6 +169,8 @@ def run_erlang_simulation(
     active_heap: list[tuple[float, str]] = []
     provisioned = 0
     failed = 0
+    blocked_due_to_path = 0
+    blocked_due_to_spectrum = 0
 
     for req_num in range(1, total_requests + 1):
         virtual_time += random.expovariate(arrival_rate)
@@ -169,7 +181,7 @@ def run_erlang_simulation(
 
         src, dst = random.sample(nodes, 2)
         bitrate = random.choices(bit_rates, weights=weights, k=1)[0]
-        res = provision_lightpath(src, dst, bitrate)
+        res = provision_lightpath(src, dst, bitrate, test_case=test_case)
 
         if res.get("status") == "SUCCESS":
             provisioned += 1
@@ -178,6 +190,10 @@ def run_erlang_simulation(
             heapq.heappush(active_heap, (virtual_time + duration, ch_uuid))
         else:
             failed += 1
+            if res.get("blocking_reason") == "spectrum":
+                blocked_due_to_spectrum += 1
+            else:
+                blocked_due_to_path += 1
 
         if output_path and log_interval > 0 and req_num % log_interval == 0:
             write_progress_line(
@@ -189,9 +205,13 @@ def run_erlang_simulation(
             f.write("\n")
 
     return {
+        "test_case": test_case,
         "erlang": erlang,
+        "initial_network_load": parameters.initial_load,
         "provisioned": provisioned,
         "failed": failed,
+        "blocked_due_to_path": blocked_due_to_path,
+        "blocked_due_to_spectrum": blocked_due_to_spectrum,
     }
 
 
@@ -227,10 +247,14 @@ def write_progress_line(
 
 def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
     record = {
+        "test_case": stats["test_case"],
         "bitrate": "Dynamic",
         "load": stats["erlang"],
+        "initial_network_load": stats["initial_network_load"],
         "successful_requests": stats["provisioned"],
         "blocked_requests": stats["failed"],
+        "blocked_due_to_path": stats["blocked_due_to_path"],
+        "blocked_due_to_spectrum": stats["blocked_due_to_spectrum"],
     }
     with open(output_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, indent=4) + "\n\n")

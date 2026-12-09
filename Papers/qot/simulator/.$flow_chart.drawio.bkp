@@ -397,7 +397,7 @@
           <mxGeometry height="10" width="105" x="119.5" y="294.75" as="geometry" />
         </mxCell>
         <mxCell id="G4k3H4gpnJTf6HF8ZZXK-17" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=default;align=center;verticalAlign=middle;rounded=0;fontFamily=Verdana;fontSize=12;fontStyle=1;labelBackgroundColor=none;rotation=-90;fontColor=#000000;" value="&lt;font&gt;&lt;span style=&quot;font-size: 8px;&quot;&gt;Collection of Path&lt;/span&gt;&lt;/font&gt;" vertex="1">
-          <mxGeometry height="10" width="105" x="128" y="547.5" as="geometry" />
+          <mxGeometry height="10" width="80" x="140.5" y="547" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
