@@ -1,5 +1,7 @@
 # About
 
+***The topological information here is outdated. Find the new [version here](./sql/geant_links_and_distances.md).
+
 This document contains NODES (ROADMs and Packet-Optical Switch (POS)) of GEANT topology. However, we didn't consider all the nodes available in the GEANT topology-we kept one node (1 RODAM and 1 POS) per country.
 
 ## SQL files

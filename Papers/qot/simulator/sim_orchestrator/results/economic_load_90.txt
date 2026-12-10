@@ -7,3 +7,124 @@ STARTING SIM: BITRATE=Dynamic | ERLANG=500
 [30000/100000] successful_requests=7290, blocked_requests=22710
 [40000/100000] successful_requests=9683, blocked_requests=30317
 [50000/100000] successful_requests=12036, blocked_requests=37964
+[60000/100000] successful_requests=14467, blocked_requests=45533
+[70000/100000] successful_requests=16942, blocked_requests=53058
+[80000/100000] successful_requests=19354, blocked_requests=60646
+[90000/100000] successful_requests=21805, blocked_requests=68195
+[100000/100000] successful_requests=24166, blocked_requests=75834
+
+{
+    "test_case": "economic",
+    "bitrate": "Dynamic",
+    "load": 500,
+    "initial_network_load": 90,
+    "successful_requests": 24166,
+    "blocked_requests": 75834,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 75834
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=400
+============================================================
+
+[10000/100000] successful_requests=2771, blocked_requests=7229
+[20000/100000] successful_requests=5526, blocked_requests=14474
+[30000/100000] successful_requests=8295, blocked_requests=21705
+[40000/100000] successful_requests=10994, blocked_requests=29006
+[50000/100000] successful_requests=13841, blocked_requests=36159
+[60000/100000] successful_requests=16527, blocked_requests=43473
+[70000/100000] successful_requests=19307, blocked_requests=50693
+[80000/100000] successful_requests=21946, blocked_requests=58054
+[90000/100000] successful_requests=24609, blocked_requests=65391
+[100000/100000] successful_requests=27324, blocked_requests=72676
+
+{
+    "test_case": "economic",
+    "bitrate": "Dynamic",
+    "load": 400,
+    "initial_network_load": 90,
+    "successful_requests": 27324,
+    "blocked_requests": 72676,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 72676
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=300
+============================================================
+
+[10000/100000] successful_requests=3219, blocked_requests=6781
+[20000/100000] successful_requests=6315, blocked_requests=13685
+[30000/100000] successful_requests=9484, blocked_requests=20516
+[40000/100000] successful_requests=12502, blocked_requests=27498
+[50000/100000] successful_requests=15555, blocked_requests=34445
+[60000/100000] successful_requests=18655, blocked_requests=41345
+[70000/100000] successful_requests=21807, blocked_requests=48193
+[80000/100000] successful_requests=24852, blocked_requests=55148
+[90000/100000] successful_requests=27956, blocked_requests=62044
+[100000/100000] successful_requests=31012, blocked_requests=68988
+
+{
+    "test_case": "economic",
+    "bitrate": "Dynamic",
+    "load": 300,
+    "initial_network_load": 90,
+    "successful_requests": 31012,
+    "blocked_requests": 68988,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 68988
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=200
+============================================================
+
+[10000/100000] successful_requests=3679, blocked_requests=6321
+[20000/100000] successful_requests=7373, blocked_requests=12627
+[30000/100000] successful_requests=11189, blocked_requests=18811
+[40000/100000] successful_requests=14930, blocked_requests=25070
+[50000/100000] successful_requests=18701, blocked_requests=31299
+[60000/100000] successful_requests=22509, blocked_requests=37491
+[70000/100000] successful_requests=26226, blocked_requests=43774
+[80000/100000] successful_requests=29994, blocked_requests=50006
+[90000/100000] successful_requests=33680, blocked_requests=56320
+[100000/100000] successful_requests=37344, blocked_requests=62656
+
+{
+    "test_case": "economic",
+    "bitrate": "Dynamic",
+    "load": 200,
+    "initial_network_load": 90,
+    "successful_requests": 37344,
+    "blocked_requests": 62656,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 62656
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=100
+============================================================
+
+[10000/100000] successful_requests=4945, blocked_requests=5055
+[20000/100000] successful_requests=9957, blocked_requests=10043
+[30000/100000] successful_requests=14922, blocked_requests=15078
+[40000/100000] successful_requests=19931, blocked_requests=20069
+[50000/100000] successful_requests=24987, blocked_requests=25013
+[60000/100000] successful_requests=29997, blocked_requests=30003
+[70000/100000] successful_requests=34952, blocked_requests=35048
+[80000/100000] successful_requests=40003, blocked_requests=39997
+[90000/100000] successful_requests=44956, blocked_requests=45044
+[100000/100000] successful_requests=49950, blocked_requests=50050
+
+{
+    "test_case": "economic",
+    "bitrate": "Dynamic",
+    "load": 100,
+    "initial_network_load": 90,
+    "successful_requests": 49950,
+    "blocked_requests": 50050,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 50050
+}
+
