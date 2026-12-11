@@ -6,6 +6,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- Drop existing tables if re-initializing
 DROP TABLE IF EXISTS media_channel_counters CASCADE;
+DROP TABLE IF EXISTS channel_path_links CASCADE;
 DROP TABLE IF EXISTS channel_paths CASCADE;
 DROP TABLE IF EXISTS media_channels CASCADE;
 DROP TABLE IF EXISTS links CASCADE;
@@ -43,6 +44,7 @@ CREATE TABLE links (
     type VARCHAR(20) NOT NULL CHECK (type IN ('och', 'oms', 'add-drop', 'client', 'line', 'multiplex', 'optical-line')),
     length NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     bitmap NUMERIC(120, 0) NOT NULL DEFAULT (POWER(2::NUMERIC, 384) - 1),
+    link_current_snr NUMERIC(6, 2) DEFAULT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_length_positive CHECK (length >= 0),
     CONSTRAINT chk_bitmap_positive CHECK (bitmap >= 0)
@@ -69,6 +71,7 @@ CREATE TABLE channel_paths (
     source VARCHAR(150) NOT NULL,
     destination VARCHAR(150) NOT NULL,
     path TEXT[] NOT NULL,
+    mode_format VARCHAR(100),
     slots INTEGER NOT NULL CHECK (slots > 0),
     starting_index INTEGER NOT NULL CHECK (starting_index >= 0),
     required_gsnr NUMERIC(6, 2) NOT NULL,
@@ -77,16 +80,27 @@ CREATE TABLE channel_paths (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 6. Channel Path Links Table
+CREATE TABLE channel_path_links (
+    channel_path_id UUID NOT NULL REFERENCES channel_paths(uuid) ON DELETE CASCADE,
+    hop_index INTEGER NOT NULL CHECK (hop_index >= 0),
+    link_uuid UUID NOT NULL REFERENCES links(uuid) ON DELETE RESTRICT,
+    PRIMARY KEY (channel_path_id, hop_index),
+    CONSTRAINT uq_channel_path_link UNIQUE (channel_path_id, link_uuid)
+);
+
 -- Indices for performance
 CREATE INDEX idx_endpoints_device_id ON device_endpoints(device_id);
 CREATE INDEX idx_endpoints_type ON device_endpoints(type);
 CREATE INDEX idx_links_src_uuid ON links(src_uuid);
 CREATE INDEX idx_links_dst_uuid ON links(dst_uuid);
 CREATE INDEX idx_links_type ON links(type);
+CREATE INDEX idx_links_current_snr ON links(link_current_snr) WHERE link_current_snr IS NOT NULL;
 CREATE INDEX idx_media_channels_status ON media_channels(status);
 CREATE INDEX idx_channel_paths_channel_id ON channel_paths(channel_id);
+CREATE INDEX idx_channel_path_links_link_uuid ON channel_path_links(link_uuid);
 
--- 6. Live Telemetry Counter Table (1-row fast lookup)
+-- 7. Live Telemetry Counter Table (1-row fast lookup)
 CREATE TABLE media_channel_counters (
     id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     active_count BIGINT NOT NULL DEFAULT 0,

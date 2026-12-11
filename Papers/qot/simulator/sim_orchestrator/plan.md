@@ -83,3 +83,5 @@ STARTING SIM: BITRATE=Dynamic | ERLANG=450
     "blocked_requests": 299
 }
 ```
+
+The revisions are carried out here in [this plan](./revisions.md).

@@ -1,22 +1,31 @@
 import os
 import sys
 
-# all the terminal devices
+# all the terminal devices (packet optical switch/edge or core switch)
 nodes = [
     "pos-amsterdam",
     "pos-belgrade",
+    "pos-berlin",
+    "pos-bilbao",
+    "pos-bordeaux",
     "pos-bratislava",
     "pos-brussels",
     "pos-bucharest",
     "pos-budapest",
     "pos-frankfurt",
     "pos-geneva",
+    "pos-hamburg",
+    "pos-lisbon",
     "pos-ljubljana",
     "pos-london",
+    "pos-madrid",
+    "pos-marseille",
     "pos-milan",
     "pos-paris",
+    "pos-porto",
     "pos-poznan",
     "pos-prague",
+    "pos-sines",
     "pos-sofia",
     "pos-thessaloniki",
     "pos-vienna",

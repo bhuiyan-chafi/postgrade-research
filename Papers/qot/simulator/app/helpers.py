@@ -369,6 +369,148 @@ def _has_free_endpoint_hops(G: nx.MultiGraph, node_path: List[str]) -> bool:
     return True
 
 
+def _get_path_hop_edges(
+    selected_path: Dict[str, Any],
+) -> List[Tuple[str, Dict[str, Any]]]:
+    G = TOPOLOGY_GRAPH
+    if G is None:
+        raise ValueError("Graph is not initialized...")
+    hop_edges: List[Tuple[str, Dict[str, Any]]] = []
+    for h in selected_path.get("hops", []):
+        link_id = h["uuid"]
+        edge_data = next(
+            (
+                d
+                for d in G[h["src_device"]][h["dst_device"]].values()
+                if d["uuid"] == link_id
+            ),
+            None,
+        )
+        if edge_data is None:
+            raise ValueError(f"Link '{link_id}' not found in topology graph.")
+        hop_edges.append((link_id, edge_data))
+    return hop_edges
+
+
+def intersect_path_bitmaps(
+    selected_path: Dict[str, Any],
+    staged_bitmaps: Optional[Dict[str, int]] = None,
+) -> str:
+    """Intersect slot bitmaps across all hops of a resolved path."""
+    combined_bitmap = (1 << slots) - 1
+    for link_id, edge_data in _get_path_hop_edges(selected_path):
+        link_bitmap = (
+            staged_bitmaps.get(link_id, int(edge_data["bitmap"]))
+            if staged_bitmaps is not None
+            else int(edge_data["bitmap"])
+        )
+        combined_bitmap &= link_bitmap
+    return format(combined_bitmap, f"0{slots}b")
+
+
+def resolve_candidate_paths(
+    selected_path: Dict[str, Any],
+    all_parallel_paths: List[Dict[str, Any]],
+    required_transceivers: int,
+    m_slots: int,
+) -> Dict[str, Any]:
+    """Select k parallel paths and reserve sequential slot blocks across staged bitmaps."""
+    cand_paths: List[Dict[str, Any]] = [selected_path]
+    if required_transceivers > 1:
+        additional = select_additional_paths(
+            selected_path=selected_path,
+            all_parallel_paths=all_parallel_paths,
+            required_transceivers=required_transceivers,
+            m_slots=m_slots,
+        )
+        if len(additional) < required_transceivers - 1:
+            trx_only = select_additional_paths(
+                selected_path=selected_path,
+                all_parallel_paths=all_parallel_paths,
+                required_transceivers=required_transceivers,
+                m_slots=0,
+            )
+            reason = (
+                "path"
+                if len(trx_only) < required_transceivers - 1
+                else "spectrum"
+            )
+            return {
+                "ok": False,
+                "blocking_reason": reason,
+                "error": (
+                    f"Insufficient parallel paths: required {required_transceivers}, "
+                    f"available {1 + len(additional)}."
+                ),
+                "allocations": [],
+            }
+        cand_paths.extend(additional)
+
+    staged_bitmaps: Dict[str, int] = {}
+    allocations: List[Dict[str, Any]] = []
+    for idx, p in enumerate(cand_paths, start=1):
+        hop_edges = _get_path_hop_edges(p)
+        final_bitmap = intersect_path_bitmaps(p, staged_bitmaps=staged_bitmaps)
+        starting_index = final_bitmap.find("1" * m_slots)
+        if starting_index == -1:
+            return {
+                "ok": False,
+                "blocking_reason": "spectrum",
+                "error": f"No {m_slots} contiguous slots available for path {idx}.",
+                "allocations": [],
+            }
+        starting_freq_hz = f_min + starting_index * min_slot_granularity
+        central_freq_hz = (
+            f_min + (starting_index + m_slots / 2.0) * min_slot_granularity
+        )
+        allocations.append({
+            "path_index": idx,
+            "path": p,
+            "starting_index": starting_index,
+            "starting_frequency_hz": starting_freq_hz,
+            "central_frequency_hz": central_freq_hz,
+            "starting_frequency_thz": round(starting_freq_hz / 1e12, 4),
+            "central_frequency_thz": round(central_freq_hz / 1e12, 4),
+        })
+        slot_mask = ((1 << m_slots) - 1) << (slots - (starting_index + m_slots))
+        for link_id, edge_data in hop_edges:
+            prev_bm = staged_bitmaps.get(link_id, int(edge_data["bitmap"]))
+            staged_bitmaps[link_id] = prev_bm & ~slot_mask
+
+    return {
+        "ok": True,
+        "blocking_reason": None,
+        "error": None,
+        "allocations": allocations,
+    }
+
+
+def _strip_internal_qot_keys(qot_dict: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not isinstance(qot_dict, dict):
+        return qot_dict
+    qot_dict.pop("_resolved_paths", None)
+    for alt in qot_dict.get("evaluated_modes", []) or []:
+        if isinstance(alt, dict):
+            alt.pop("_resolved_paths", None)
+    return qot_dict
+
+
+def _attach_path_qots(
+    paths: List[Dict[str, Any]],
+    qot_dict: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    paths_qot = qot_dict.get("paths_qot") or []
+    attached: List[Dict[str, Any]] = []
+    for i, p in enumerate(paths):
+        p_copy = {**p}
+        if i < len(paths_qot):
+            p_copy["path_qot"] = paths_qot[i]
+        attached.append(p_copy)
+    if attached:
+        attached[0]["qot"] = qot_dict
+    return attached
+
+
 def compute_path(
     src: str,
     dst: str,
@@ -429,29 +571,41 @@ def compute_path(
     fallback_paths: List[Dict[str, Any]] = []
     blocking_reason: Optional[str] = None
     if selected_path:
+        final_bitmap = intersect_path_bitmaps(selected_path)
         qot_result = quality_of_transmission(
             selected_path=selected_path,
-            bit_rate=bit_rate
+            bit_rate=bit_rate,
+            final_bitmap=final_bitmap,
+            path_resolver=lambda k, m: resolve_candidate_paths(
+                selected_path=selected_path,
+                all_parallel_paths=all_parallel_paths,
+                required_transceivers=k,
+                m_slots=m,
+            ),
         )
+        resolved_primary = qot_result.pop("_resolved_paths", None)
         selected_path["qot"] = qot_result
-        selected_paths.append(selected_path)
 
         # check how many paths we need based on selected operational mode
         if qot_result.get("is_feasible"):
             required_transceivers = qot_result["metrics"]["required_transceivers"]
             m_slots = qot_result["spectrum_allocation"]["m_slots"]
             primary_feasible = True
-            if required_transceivers > 1:
-                additional = select_additional_paths(
-                    selected_path=selected_path,
-                    all_parallel_paths=all_parallel_paths,
-                    required_transceivers=required_transceivers,
-                    m_slots=m_slots,
-                )
-                if len(additional) < required_transceivers - 1:
-                    primary_feasible = False
-                else:
-                    selected_paths.extend(additional)
+            if isinstance(resolved_primary, list) and len(resolved_primary) == required_transceivers:
+                selected_paths = _attach_path_qots(resolved_primary, qot_result)
+            else:
+                selected_paths.append(selected_path)
+                if required_transceivers > 1:
+                    additional = select_additional_paths(
+                        selected_path=selected_path,
+                        all_parallel_paths=all_parallel_paths,
+                        required_transceivers=required_transceivers,
+                        m_slots=m_slots,
+                    )
+                    if len(additional) < required_transceivers - 1:
+                        primary_feasible = False
+                    else:
+                        selected_paths.extend(additional)
 
             if test_case == "resourceful":
                 path_load = get_path_load(selected_path)
@@ -480,29 +634,37 @@ def compute_path(
 
                     alt_candidates.sort(key=lambda item: (item[0], item[1]))
                     for _, k, alt_m_slots, alt in alt_candidates:
-                        if selected_path["bottleneck_slots"] < alt_m_slots:
-                            continue
-                        alt_additional = select_additional_paths(
-                            selected_path=selected_path,
-                            all_parallel_paths=all_parallel_paths,
-                            required_transceivers=k,
-                            m_slots=alt_m_slots,
-                        )
-                        if len(alt_additional) == k - 1:
-                            if primary_feasible:
-                                fallback_paths = [
-                                    {**selected_path, "qot": qot_result},
-                                    *selected_paths[1:],
-                                ]
-                            alt_qot = {
-                                **alt,
-                                "metrics": {**alt["metrics"], "required_transceivers": k},
-                                "evaluated_modes": qot_result.get("evaluated_modes", []),
-                            }
-                            selected_path["qot"] = alt_qot
-                            selected_paths = [selected_path, *alt_additional]
-                            primary_feasible = True
-                            break
+                        alt_resolved = alt.get("_resolved_paths")
+                        if isinstance(alt_resolved, list) and len(alt_resolved) == k:
+                            alt_chosen_paths = alt_resolved
+                        else:
+                            if selected_path["bottleneck_slots"] < alt_m_slots:
+                                continue
+                            alt_additional = select_additional_paths(
+                                selected_path=selected_path,
+                                all_parallel_paths=all_parallel_paths,
+                                required_transceivers=k,
+                                m_slots=alt_m_slots,
+                            )
+                            if len(alt_additional) != k - 1:
+                                continue
+                            alt_chosen_paths = [selected_path, *alt_additional]
+
+                        if primary_feasible:
+                            fallback_paths = [
+                                {**selected_paths[0], "qot": qot_result},
+                                *selected_paths[1:],
+                            ]
+                        alt_qot = {
+                            **alt,
+                            "metrics": {**alt["metrics"], "required_transceivers": k},
+                            "evaluated_modes": qot_result.get("evaluated_modes", []),
+                        }
+                        _strip_internal_qot_keys(alt_qot)
+                        selected_path["qot"] = alt_qot
+                        selected_paths = _attach_path_qots(alt_chosen_paths, alt_qot)
+                        primary_feasible = True
+                        break
 
             if not primary_feasible:
                 trx_only_additional = select_additional_paths(
@@ -522,7 +684,14 @@ def compute_path(
                     f"available {len(selected_paths)}."
                 )
         else:
-            blocking_reason = "path"
+            selected_paths.append(selected_path)
+            blocking_reason = qot_result.get("blocking_reason") or "path"
+
+        _strip_internal_qot_keys(qot_result)
+        if selected_paths:
+            _strip_internal_qot_keys(selected_paths[0].get("qot"))
+        if fallback_paths:
+            _strip_internal_qot_keys(fallback_paths[0].get("qot"))
     else:
         blocking_reason = (
             "spectrum"
@@ -582,23 +751,8 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
             ]
 
         # bitmap generation and intersection for this path-links
-        combined_bitmap = (1 << slots) - 1
-        hop_edges: List[tuple] = []
-        for h in hops:
-            link_id = h["uuid"]
-            edge_data = next(
-                (d for d in G[h["src_device"]][h["dst_device"]].values()
-                 if d["uuid"] == link_id),
-                None,
-            )
-            if edge_data is None:
-                raise ValueError(
-                    f"Link '{link_id}' not found in topology graph.")
-            link_bitmap = staged_bitmaps.get(link_id, int(edge_data["bitmap"]))
-            combined_bitmap &= link_bitmap
-            hop_edges.append((link_id, edge_data))
-
-        final_bitmap = format(combined_bitmap, f"0{slots}b")
+        hop_edges = _get_path_hop_edges(sp)
+        final_bitmap = intersect_path_bitmaps(sp, staged_bitmaps=staged_bitmaps)
         # logger.info(f"Path[{idx}] final bitmap: {final_bitmap}")
         # the first available bit in the final_bitmap
         starting_index = final_bitmap.find("1" * m_slots)
@@ -625,6 +779,10 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
             staged_bitmaps[link_id] = prev_bm & ~slot_mask
             staged_edges[link_id] = edge_data
 
+        path_qot = sp.get("path_qot") or {}
+        path_calculated_gsnr = float(
+            path_qot.get("final_gsnr_01nm_db", calculated_gsnr)
+        )
         path_records.append({
             "source": parts[0],
             "destination": parts[-1],
@@ -634,7 +792,7 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
             "bandwidth_ghz": bandwidth_ghz,
             "central_frequency": central_freq_thz,
             "required_gsnr": required_gsnr,
-            "calculated_gsnr": calculated_gsnr,
+            "calculated_gsnr": path_calculated_gsnr,
         })
     # total calculation for the requested lightpath
     src_node = selected_paths[0]["node_path"][0]
