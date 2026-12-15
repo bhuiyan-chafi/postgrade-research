@@ -203,19 +203,22 @@ def initialize_topology_paths(
     simple_G = nx.Graph(graph)
     hop_min_len: Dict[Tuple[str, str], float] = {}
     for u, v in simple_G.edges():
-        min_len = min(float(d.get("length", 0.0)) for d in graph[u][v].values())
+        min_len = min(float(d.get("length", 0.0))
+                      for d in graph[u][v].values())
         hop_min_len[(u, v)] = min_len
         hop_min_len[(v, u)] = min_len
 
     paths: List[List[str]] = []
     for src, dst in get_node_pair_permutations(graph):
         try:
-            shortest_node_path = nx.shortest_path(simple_G, source=src, target=dst)
+            shortest_node_path = nx.shortest_path(
+                simple_G, source=src, target=dst)
         except nx.NetworkXNoPath:
             continue
         max_hops = (len(shortest_node_path) - 1) + 1
         candidates = list(
-            nx.all_simple_paths(simple_G, source=src, target=dst, cutoff=max_hops)
+            nx.all_simple_paths(simple_G, source=src,
+                                target=dst, cutoff=max_hops)
         )
         if not candidates:
             continue
@@ -223,7 +226,8 @@ def initialize_topology_paths(
             candidates,
             key=lambda p: (
                 round(
-                    sum(hop_min_len[(p[i], p[i + 1])] for i in range(len(p) - 1)),
+                    sum(hop_min_len[(p[i], p[i + 1])]
+                        for i in range(len(p) - 1)),
                     2,
                 ),
                 len(p) - 1,
@@ -257,7 +261,7 @@ def print_graph() -> None:
         )
 
 
-def expand_node_path_to_parallel_paths(node_path: List[str]) -> List[Dict[str, Any]]:
+def expand_node_path_to_parallel_paths(node_path: List[str], start_id: int = 1) -> List[Dict[str, Any]]:
 
     G = TOPOLOGY_GRAPH
     if G is None:
@@ -312,7 +316,7 @@ def expand_node_path_to_parallel_paths(node_path: List[str]) -> List[Dict[str, A
 
     parallel_paths: List[Dict[str, Any]] = []
 
-    for idx, combo in enumerate(all_combinations, start=1):
+    for idx, combo in enumerate(all_combinations, start=start_id):
         bottleneck_slots = min(link["slots"] for link in combo)
         total_length = sum(link.get("length", 0.0) for link in combo)
         parallel_paths.append({
@@ -323,6 +327,15 @@ def expand_node_path_to_parallel_paths(node_path: List[str]) -> List[Dict[str, A
             "hops": list(combo),
             "bottleneck_slots": bottleneck_slots,
         })
+    # logs the parallel paths
+    # for p in parallel_paths:
+    #     hop_str = ", ".join(
+    #         f"{h['src_device']}:{h['from_port']}->{h['dst_device']}:{h['to_port']}"
+    #         for h in p["hops"]
+    #     )
+    #     logger.info(
+    #         f"Parallel Path[{p['path_id']}]: [{hop_str}], distance: {p['total_length']}km, slots: {p['bottleneck_slots']}"
+    #     )
 
     return parallel_paths
 
@@ -400,84 +413,70 @@ def intersect_path_bitmaps(
     return format(combined_bitmap, f"0{slots}b")
 
 
-def resolve_candidate_paths(
+def build_tiered_candidate_paths(
     selected_path: Dict[str, Any],
     all_parallel_paths: List[Dict[str, Any]],
-    required_transceivers: int,
-    m_slots: int,
-) -> Dict[str, Any]:
-    """Allocate k slot blocks of m_slots across selected_path and parallel fiber paths."""
-    ordered_candidates = [
-        selected_path,
-        *sorted(
-            (p for p in all_parallel_paths if p["path_id"] != selected_path["path_id"]),
-            key=lambda p: (
-                p["total_length"],
-                -p["bottleneck_slots"],
-                p["hops_count"],
-                p["path_id"],
-            ),
+) -> List[Dict[str, Any]]:
+    rank_key = lambda p: (
+        p["total_length"],
+        -p["bottleneck_slots"],
+        p["hops_count"],
+        p["path_id"],
+    )
+    same_roadm_parallel = sorted(
+        (
+            p
+            for p in all_parallel_paths
+            if p["node_path"] == selected_path["node_path"]
+            and p["path_id"] != selected_path["path_id"]
         ),
-    ]
+        key=rank_key,
+    )
+    different_roadms = sorted(
+        (
+            p
+            for p in all_parallel_paths
+            if p["node_path"] != selected_path["node_path"]
+        ),
+        key=rank_key,
+    )
+    return [selected_path, *same_roadm_parallel, *different_roadms]
 
-    staged_bitmaps: Dict[str, int] = {}
-    allocations: List[Dict[str, Any]] = []
-    target_bits = "1" * m_slots
 
-    for idx in range(1, required_transceivers + 1):
-        chosen_path: Optional[Dict[str, Any]] = None
-        starting_index = -1
-        for p in ordered_candidates:
-            final_bitmap = intersect_path_bitmaps(p, staged_bitmaps=staged_bitmaps)
-            pos = final_bitmap.find(target_bits)
-            if pos != -1:
-                chosen_path = p
-                starting_index = pos
-                break
-
-        if chosen_path is None or starting_index == -1:
-            return {
-                "ok": False,
-                "blocking_reason": "spectrum",
-                "error": f"No {m_slots} contiguous slots available for path {idx}.",
-                "allocations": [],
-            }
-
-        starting_freq_hz = f_min + starting_index * min_slot_granularity
-        central_freq_hz = (
-            f_min + (starting_index + m_slots / 2.0) * min_slot_granularity
-        )
-        allocations.append({
-            "path_index": idx,
-            "path": chosen_path,
-            "starting_index": starting_index,
-            "starting_frequency_hz": starting_freq_hz,
-            "central_frequency_hz": central_freq_hz,
-            "starting_frequency_thz": round(starting_freq_hz / 1e12, 4),
-            "central_frequency_thz": round(central_freq_hz / 1e12, 4),
-        })
-        slot_mask = ((1 << m_slots) - 1) << (slots - (starting_index + m_slots))
-        for h in chosen_path.get("hops", []):
-            link_id = str(h["uuid"])
-            prev_bm = _get_hop_bitmap(h, staged_bitmaps=staged_bitmaps)
-            staged_bitmaps[link_id] = prev_bm & ~slot_mask
-
+def find_path_slot_block(
+    path_dict: Dict[str, Any],
+    m_slots: int,
+    staged_bitmaps: Dict[str, int],
+) -> Optional[Dict[str, Any]]:
+    final_bitmap = intersect_path_bitmaps(path_dict, staged_bitmaps=staged_bitmaps)
+    starting_index = final_bitmap.find("1" * m_slots)
+    if starting_index == -1:
+        return None
+    starting_freq_hz = f_min + starting_index * min_slot_granularity
+    central_freq_hz = (
+        f_min + (starting_index + m_slots / 2.0) * min_slot_granularity
+    )
     return {
-        "ok": True,
-        "blocking_reason": None,
-        "error": None,
-        "allocations": allocations,
+        "path": path_dict,
+        "starting_index": starting_index,
+        "starting_frequency_hz": starting_freq_hz,
+        "central_frequency_hz": central_freq_hz,
+        "starting_frequency_thz": round(starting_freq_hz / 1e12, 4),
+        "central_frequency_thz": round(central_freq_hz / 1e12, 4),
     }
 
 
-def _strip_internal_qot_keys(qot_dict: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    if not isinstance(qot_dict, dict):
-        return qot_dict
-    qot_dict.pop("_resolved_paths", None)
-    for alt in qot_dict.get("evaluated_modes", []) or []:
-        if isinstance(alt, dict):
-            alt.pop("_resolved_paths", None)
-    return qot_dict
+def stage_path_slot_block(
+    path_dict: Dict[str, Any],
+    starting_index: int,
+    m_slots: int,
+    staged_bitmaps: Dict[str, int],
+) -> None:
+    slot_mask = ((1 << m_slots) - 1) << (slots - (starting_index + m_slots))
+    for h in path_dict.get("hops", []):
+        link_id = str(h["uuid"])
+        prev_bm = _get_hop_bitmap(h, staged_bitmaps=staged_bitmaps)
+        staged_bitmaps[link_id] = prev_bm & ~slot_mask
 
 
 def _attach_path_qots(
@@ -534,7 +533,10 @@ def compute_path(
 
     all_parallel_paths: List[Dict[str, Any]] = []
     for node_path in node_paths:
-        expanded = expand_node_path_to_parallel_paths(node_path)
+        expanded = expand_node_path_to_parallel_paths(
+            node_path,
+            start_id=len(all_parallel_paths) + 1,
+        )
         all_parallel_paths.extend(expanded)
 
     selected_path = select_least_bottleneck_path(all_parallel_paths)
@@ -542,49 +544,25 @@ def compute_path(
     selected_paths: List[Dict[str, Any]] = []
     blocking_reason: Optional[str] = None
     if selected_path:
-        final_bitmap = intersect_path_bitmaps(selected_path)
+        tiered_candidates = build_tiered_candidate_paths(
+            selected_path=selected_path,
+            all_parallel_paths=all_parallel_paths,
+        )
         qot_result = quality_of_transmission(
             selected_path=selected_path,
+            tiered_candidates=tiered_candidates,
+            slot_finder=find_path_slot_block,
+            slot_stager=stage_path_slot_block,
             bit_rate=bit_rate,
-            final_bitmap=final_bitmap,
-            path_resolver=lambda k, m: resolve_candidate_paths(
-                selected_path=selected_path,
-                all_parallel_paths=all_parallel_paths,
-                required_transceivers=k,
-                m_slots=m,
-            ),
         )
         resolved_primary = qot_result.pop("_resolved_paths", None)
         selected_path["qot"] = qot_result
 
-        if qot_result.get("is_feasible"):
-            required_transceivers = qot_result["metrics"]["required_transceivers"]
-            m_slots = qot_result["spectrum_allocation"]["m_slots"]
-            if isinstance(resolved_primary, list) and len(resolved_primary) == required_transceivers:
-                selected_paths = _attach_path_qots(resolved_primary, qot_result)
-            else:
-                res = resolve_candidate_paths(
-                    selected_path=selected_path,
-                    all_parallel_paths=all_parallel_paths,
-                    required_transceivers=required_transceivers,
-                    m_slots=m_slots,
-                )
-                if res.get("ok"):
-                    selected_paths = _attach_path_qots(
-                        [a["path"] for a in res["allocations"]], qot_result
-                    )
-                else:
-                    selected_paths.append(selected_path)
-                    blocking_reason = res.get("blocking_reason") or "spectrum"
-                    qot_result["is_feasible"] = False
-                    qot_result["error"] = res.get("error")
+        if qot_result.get("is_feasible") and resolved_primary:
+            selected_paths = _attach_path_qots(resolved_primary, qot_result)
         else:
             selected_paths.append(selected_path)
             blocking_reason = qot_result.get("blocking_reason") or "path"
-
-        _strip_internal_qot_keys(qot_result)
-        if selected_paths:
-            _strip_internal_qot_keys(selected_paths[0].get("qot"))
     else:
         blocking_reason = "spectrum" if node_paths else "path"
 
@@ -613,7 +591,9 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not qot_data.get("is_feasible"):
         return {"allocated": False, "error": "QoT is not feasible."}
 
-    m_slots = int(qot_data["spectrum_allocation"]["m_slots"])
+    spec_alloc = qot_data["spectrum_allocation"]
+    m_slots = int(spec_alloc["m_slots"])
+    bandwidth_ghz = float(spec_alloc["total_channel_width_ghz"])
     required_gsnr = float(
         qot_data["selected_mode"]["required_gsnr_threshold_db"])
     calculated_gsnr = float(qot_data["metrics"]["final_gsnr_01nm_db"])
@@ -630,36 +610,35 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
             f"{hops[-1]['dst_device']}:{hops[-1]['to_port']}",
         ]
 
-        # bitmap generation and intersection for this path-links
-        hop_edges = _get_path_hop_edges(sp)
-        final_bitmap = intersect_path_bitmaps(sp, staged_bitmaps=staged_bitmaps)
-        # logger.info(f"Path[{idx}] final bitmap: {final_bitmap}")
-        # the first available bit in the final_bitmap
-        starting_index = final_bitmap.find("1" * m_slots)
-        if starting_index == -1:
+        path_qot = sp.get("path_qot") or {}
+        raw_start = path_qot.get("starting_index")
+        raw_cf = path_qot.get("central_frequency_thz")
+        if raw_start is None or raw_cf is None:
             return {
                 "allocated": False,
-                "error": f"No {m_slots} contiguous slots available for path {idx}.",
+                "error": f"Missing QoT spectrum allocation for path {idx}.",
             }
+        starting_index = int(raw_start)
+        central_freq_thz = float(raw_cf)
 
-        bandwidth_hz = m_slots * min_slot_granularity
-        central_freq_hz = f_min + \
-            (starting_index + m_slots / 2.0) * min_slot_granularity
-        bandwidth_ghz = round(bandwidth_hz / 1e9, 2)
-        central_freq_thz = round(central_freq_hz / 1e12, 4)
+        hop_edges = _get_path_hop_edges(sp)
+        slot_mask = ((1 << m_slots) - 1) << (slots -
+                                             (starting_index + m_slots))
+        for link_id, edge_data in hop_edges:
+            prev_bm = staged_bitmaps.get(link_id, int(edge_data["bitmap"]))
+            if (prev_bm & slot_mask) != slot_mask:
+                return {
+                    "allocated": False,
+                    "error": f"No {m_slots} contiguous slots available for path {idx}.",
+                }
+            staged_bitmaps[link_id] = prev_bm & ~slot_mask
+            staged_edges[link_id] = edge_data
+
         logger.info(
             f"Path[{idx}] spectrum: starting_index={starting_index}, slots={m_slots}, "
             f"bandwidth={bandwidth_ghz} GHz, central_frequency={central_freq_thz} THz"
         )
 
-        slot_mask = ((1 << m_slots) - 1) << (slots -
-                                             (starting_index + m_slots))
-        for link_id, edge_data in hop_edges:
-            prev_bm = staged_bitmaps.get(link_id, int(edge_data["bitmap"]))
-            staged_bitmaps[link_id] = prev_bm & ~slot_mask
-            staged_edges[link_id] = edge_data
-
-        path_qot = sp.get("path_qot") or {}
         path_calculated_gsnr = float(
             path_qot.get("final_gsnr_01nm_db", calculated_gsnr)
         )

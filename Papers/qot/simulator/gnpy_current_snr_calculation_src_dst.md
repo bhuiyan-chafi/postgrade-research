@@ -77,11 +77,12 @@ The DB must be able to tell, per occupied slot range on each link, which mode (a
 
 ---
 
-## Q3. "GNPy's `create_arbitrary_spectral_information(...)` accepts per-channel arrays … but it carries one spectrum along the whole path, so channels joining or leaving at intermediate ROADMs need hop-by-hop handling." I didn't understand this.
+## Q3. "GNPy's `create_arbitrary_spectral_information(...)` accepts per-channel arrays … but it carries one spectrum along the whole path, so channels joining or leaving at intermediate ROADMs need hop-by-hop handling." I didn't understand this
 
 ### Example
 
 New channel **X** goes A → B → C → D. Existing channels:
+
 - **Y**: added at A, dropped at C (A → B → C).
 - **Z**: added at B, continues to D (B → C → D).
 
@@ -140,7 +141,7 @@ Per-link SNR for a given set of occupants can be cached per link and recomputed 
 
 ---
 
-## Q4. Are you 100% sure GNPy's code base has no function or loop that checks per-hop channels and calculates individual SNR for them? Inspect the code.
+## Q4. Are you 100% sure GNPy's code base has no function or loop that checks per-hop channels and calculates individual SNR for them? Inspect the code
 
 **Result: GNPy has no such function or loop.** It does provide the building blocks.
 
@@ -241,7 +242,7 @@ Checked: [`sql/01_schema.sql`](sql/01_schema.sql) (tables `media_channels`, `cha
 
 ---
 
-## Q6. Why do you say GNPy considers 3.8 THz of the C-band? `eqpt_config.json` "SI" has 4.8 THz.
+## Q6. Why do you say GNPy considers 3.8 THz of the C-band? `eqpt_config.json` "SI" has 4.8 THz
 
 **Source of the 3.8 THz:** the `"SI"` block of [`eqpt_config.json`](eqpt_config.json) (lines 322–326) defines `"f_min": 191.3e12` and `"f_max": 195.1e12`, i.e. **3.8 THz**. Loading the file with GNPy confirms it (`SI f_min,f_max,width THz: 191.3 195.1 3.8`). I found no 4.8 THz value in that file.
 
@@ -296,5 +297,6 @@ So the simulated spectrum stops at about 195.1 THz, and the part of the DB grid 
 With the current `SI` (191.275–196.125 THz, spacing 50 GHz) this gives `f_min = 191.3 THz`, `f_max = 196.1 THz`, `slots = 384`, so `central_frequency` values already stored are unchanged. Verified: for the 96 channels of the 50 GHz comb that survive the amplifier-band filter, the centre of the k-th 4-slot DB channel equals the GNPy comb centre (0 mismatches), and the comb's upper edge equals the DB grid end (196.1 THz).
 
 Limits of the fix:
+
 - The alignment is exact for the 50 GHz reference comb. Combs with other spacings (e.g. 37.5 / 75 / 87.5 GHz) are still anchored at `SI.f_min`; they only matter if the comb is used instead of explicit per-channel frequencies.
 - `eqpt_config.json` is copied into the Docker image (`COPY . .`) and not mounted, so changing `SI` requires an image rebuild to take effect in the container.

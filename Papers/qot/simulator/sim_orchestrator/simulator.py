@@ -1,5 +1,6 @@
-# run: nohup python sim_orchestrator/simulator.py > /dev/null 2>&1 &
+# run: nohup python sim_orchestrator/simulator.py --output=base_case.txt > /dev/null 2>&1 &
 
+import argparse
 import logging
 import parameters
 from helpers import (
@@ -18,6 +19,10 @@ logger = logging.getLogger("simulator.py")
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=str, default="base_case.txt")
+    args = parser.parse_args()
+
     logger.info(
         "Simulation Parameters: trx=%s, erlangs=%s, nodes=%d, busy_nodes=%d, bit_rates=%s, bit_rate_percentage=%s, transient=%ss, holding_time=%ss, ci_threshold=%s, z=%s",
         parameters.terminal_device,
@@ -32,7 +37,7 @@ def main() -> None:
         parameters.z,
     )
 
-    output_path = init_result_file()
+    output_path = init_result_file(args.output)
 
     try:
         reset_topology()
@@ -44,11 +49,12 @@ def main() -> None:
             )
             write_erlang_result(output_path, stats)
             logger.info(
-                "Erlang %s: provisioned=%d, failed=%d, blocking_prob=%.4f, time=%.2fs",
+                "Erlang %s: provisioned=%d, failed=%d, blocking_prob=%.4f, ci=%s, time=%.2fs",
                 erlang,
                 stats["provisioned"],
                 stats["failed"],
                 stats["blocking_probability"],
+                stats["relative_ci"],
                 stats["execution_time_sec"],
             )
             if idx < len(parameters.erlangs) - 1:

@@ -1,5 +1,4 @@
-# python test.py --src=london --dst=paris --bitrate=400
-# python test.py --reset
+# python tests/test.py --src=london --dst=milan --bitrate=400
 import argparse
 import json
 import logging
@@ -13,13 +12,6 @@ logging.basicConfig(
     format="[%(asctime)s] [%(levelname)s] [%(name)s]: %(message)s",
 )
 logger = logging.getLogger("test.py")
-
-
-def apply_topology_reset() -> None:
-    from sim_orchestrator.helpers import reset_topology
-
-    reset_topology()
-    logger.info("Topology reset to 0% load")
 
 
 def run_simulation(
@@ -64,28 +56,11 @@ def run_simulation(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--src", type=str)
-    parser.add_argument("--dst", type=str)
-    parser.add_argument("--bitrate", type=float)
-    parser.add_argument("--reset", action="store_true")
+    parser.add_argument("--src", type=str, required=True)
+    parser.add_argument("--dst", type=str, required=True)
+    parser.add_argument("--bitrate", type=float, required=True)
 
     args = parser.parse_args()
-
-    has_req_fields = [
-        args.src is not None,
-        args.dst is not None,
-        args.bitrate is not None,
-    ]
-    if any(has_req_fields) and not all(has_req_fields):
-        parser.error("--src, --dst, and --bitrate must be provided together.")
-    if not all(has_req_fields) and not args.reset:
-        parser.error("Provide --src/--dst/--bitrate or --reset.")
-
-    if args.reset:
-        apply_topology_reset()
-
-    if not all(has_req_fields):
-        return
 
     logger.info(
         "Request: %s -> %s | bitrate=%sG",

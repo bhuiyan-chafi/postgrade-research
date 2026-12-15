@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   Cable,
@@ -17,6 +17,33 @@ import {
 } from "lucide-react";
 import { api, subscribeTelemetry } from "../api";
 import type { DashboardStats, PathLoadItem, TelemetryData } from "../types";
+
+interface StatMetric {
+  label: string;
+  value: string | number;
+  subtitle: string;
+  icon: ReactNode;
+  iconClassName: string;
+}
+
+function StatRow({ metric }: { metric: StatMetric }) {
+  return (
+    <div className="p-4 flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          {metric.label}
+        </div>
+        <div className="text-2xl font-bold text-slate-800 mt-1">
+          {metric.value}
+        </div>
+        <div className="text-xs text-slate-500 mt-0.5">{metric.subtitle}</div>
+      </div>
+      <div className={`p-2.5 rounded-lg shrink-0 ${metric.iconClassName}`}>
+        {metric.icon}
+      </div>
+    </div>
+  );
+}
 
 function findInTopPaths(
   paths: PathLoadItem[],
@@ -162,6 +189,107 @@ export default function Dashboard() {
       : []
     : topPaths;
 
+  const overviewColumns: [StatMetric, StatMetric][] = [
+    [
+      {
+        label: "Optical Devices",
+        value: stats?.devices_count ?? "-",
+        subtitle: stats ? `${stats.roadms_count} Optical ROADMs` : "Loading...",
+        icon: <Router className="w-5 h-5" />,
+        iconClassName: "bg-[#eaf0f6] text-[#3d5a80]",
+      },
+      {
+        label: "Device Endpoints",
+        value: stats?.endpoints_count ?? "-",
+        subtitle: stats ? "Optical Line Ports" : "Loading...",
+        icon: <Cable className="w-5 h-5" />,
+        iconClassName: "bg-[#e7f3ee] text-[#276749]",
+      },
+    ],
+    [
+      {
+        label: "Total Links",
+        value: stats?.links_count ?? "-",
+        subtitle: stats ? "Optical Line Links" : "Loading...",
+        icon: <GitFork className="w-5 h-5" />,
+        iconClassName: "bg-[#f9f1e1] text-[#8a5a18]",
+      },
+      {
+        label: "Spectrum Band",
+        value: "4.8 THz",
+        subtitle: "384 FSUs @ 12.5 GHz (C-Band)",
+        icon: <Activity className="w-5 h-5" />,
+        iconClassName: "bg-[#edf1f5] text-[#475569]",
+      },
+    ],
+    [
+      {
+        label: "Total Topological Capacity",
+        value: telemetry
+          ? `${telemetry.total_topological_capacity_thz} THz`
+          : "-",
+        subtitle: telemetry
+          ? `${telemetry.total_line_links} Line Links @ 4.8 THz`
+          : "Loading...",
+        icon: <Gauge className="w-5 h-5" />,
+        iconClassName: "bg-[#efeaf6] text-[#5b3d80]",
+      },
+      {
+        label: "Consumed Capacity",
+        value: telemetry ? `${telemetry.consumed_capacity_thz} THz` : "-",
+        subtitle: telemetry
+          ? `${telemetry.consumed_capacity_pct}% of total`
+          : "Loading...",
+        icon: <Zap className="w-5 h-5" />,
+        iconClassName: "bg-[#fceee8] text-[#9c4221]",
+      },
+    ],
+    [
+      {
+        label: "Flex Slots Status",
+        value: telemetry
+          ? `${telemetry.blocked_slots} / ${telemetry.total_slots}`
+          : "-",
+        subtitle: telemetry ? "In Use / Total FSUs" : "Loading...",
+        icon: <Layers className="w-5 h-5" />,
+        iconClassName: "bg-[#e6f4f6] text-[#1d6b78]",
+      },
+      {
+        label: "Total Provisioned Bitrate",
+        value: telemetry ? `${telemetry.active_bitrate_tbps} Tbps` : "-",
+        subtitle: telemetry
+          ? `${telemetry.active_bitrate_gbps} Gbps Active`
+          : "Loading...",
+        icon: <Radio className="w-5 h-5" />,
+        iconClassName: "bg-[#eaf0f6] text-[#3d5a80]",
+      },
+    ],
+  ];
+
+  const mediaChannelCards: StatMetric[] = [
+    {
+      label: "Active",
+      value: telemetry ? telemetry.active_lightpaths : "-",
+      subtitle: telemetry ? "Provisioned & Transmitting" : "Loading...",
+      icon: <CheckCircle2 className="w-5 h-5" />,
+      iconClassName: "bg-[#e7f3ee] text-[#276749]",
+    },
+    {
+      label: "Inactive",
+      value: telemetry ? telemetry.inactive_lightpaths : "-",
+      subtitle: telemetry ? "Torn Down" : "Loading...",
+      icon: <PauseCircle className="w-5 h-5" />,
+      iconClassName: "bg-[#edf1f5] text-[#475569]",
+    },
+    {
+      label: "Blocked",
+      value: telemetry ? telemetry.blocked_lightpaths : "-",
+      subtitle: telemetry ? "Failed Requests" : "Loading...",
+      icon: <XCircle className="w-5 h-5" />,
+      iconClassName: "bg-[#f8e9e9] text-[#9b2c2c]",
+    },
+  ];
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
@@ -194,223 +322,43 @@ export default function Dashboard() {
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Optical Devices
-            </div>
-            <div className="text-2xl font-bold text-slate-800 mt-1">
-              {stats?.devices_count ?? "-"}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {stats ? `${stats.roadms_count} Optical ROADMs` : "Loading..."}
-            </div>
+        {overviewColumns.map(([top, bottom]) => (
+          <div
+            key={top.label}
+            className="bg-white border border-slate-200 rounded-xl grid grid-rows-2 divide-y divide-slate-200"
+          >
+            <StatRow metric={top} />
+            <StatRow metric={bottom} />
           </div>
-          <div className="p-2.5 rounded-lg bg-[#eaf0f6] text-[#3d5a80]">
-            <Router className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Device Endpoints
-            </div>
-            <div className="text-2xl font-bold text-slate-800 mt-1">
-              {stats?.endpoints_count ?? "-"}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {stats ? "Optical Line Ports" : "Loading..."}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-[#e7f3ee] text-[#276749]">
-            <Cable className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Total Links
-            </div>
-            <div className="text-2xl font-bold text-slate-800 mt-1">
-              {stats?.links_count ?? "-"}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {stats ? "Optical Line Links" : "Loading..."}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-[#f9f1e1] text-[#8a5a18]">
-            <GitFork className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Spectrum Band
-            </div>
-            <div className="text-2xl font-bold text-slate-800 mt-1">
-              4.8 THz
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              384 FSUs @ 12.5 GHz (C-Band)
-            </div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-[#edf1f5] text-[#475569]">
-            <Activity className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Total Topological Capacity
-            </div>
-            <div className="text-2xl font-bold text-slate-800 mt-1">
-              {telemetry
-                ? `${telemetry.total_topological_capacity_thz} THz`
-                : "-"}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {telemetry
-                ? `${telemetry.total_line_links} Line Links @ 4.8 THz`
-                : "Loading..."}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-[#efeaf6] text-[#5b3d80]">
-            <Gauge className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Consumed Capacity
-            </div>
-            <div className="text-2xl font-bold text-slate-800 mt-1">
-              {telemetry ? `${telemetry.consumed_capacity_thz} THz` : "-"}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {telemetry
-                ? `${telemetry.consumed_capacity_pct}% of total`
-                : "Loading..."}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-[#fceee8] text-[#9c4221]">
-            <Zap className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Flex Slots Status
-            </div>
-            <div className="text-2xl font-bold text-slate-800 mt-1">
-              {telemetry
-                ? `${telemetry.blocked_slots} / ${telemetry.total_slots}`
-                : "-"}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {telemetry ? "In Use / Total FSUs" : "Loading..."}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-[#e6f4f6] text-[#1d6b78]">
-            <Layers className="w-5 h-5" />
-          </div>
-        </div>
+        ))}
       </div>
 
       <div className="space-y-3">
         <h2 className="text-sm font-bold font-mono text-slate-700">
           Live Statistics of Media Channels
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Active
-              </div>
-              <div className="text-2xl font-bold text-slate-800 mt-1">
-                {telemetry ? telemetry.active_lightpaths : "-"}
-              </div>
-              <div className="text-xs text-slate-500 mt-0.5">
-                {telemetry ? "Provisioned & Transmitting" : "Loading..."}
-              </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {mediaChannelCards.map((card) => (
+            <div
+              key={card.label}
+              className="bg-white border border-slate-200 rounded-xl"
+            >
+              <StatRow metric={card} />
             </div>
-            <div className="p-2.5 rounded-lg bg-[#e7f3ee] text-[#276749]">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Inactive
-              </div>
-              <div className="text-2xl font-bold text-slate-800 mt-1">
-                {telemetry ? telemetry.inactive_lightpaths : "-"}
-              </div>
-              <div className="text-xs text-slate-500 mt-0.5">
-                {telemetry ? "Torn Down" : "Loading..."}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-[#edf1f5] text-[#475569]">
-              <PauseCircle className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Blocked
-              </div>
-              <div className="text-2xl font-bold text-slate-800 mt-1">
-                {telemetry ? telemetry.blocked_lightpaths : "-"}
-              </div>
-              <div className="text-xs text-slate-500 mt-0.5">
-                {telemetry ? "Failed Requests" : "Loading..."}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-[#f8e9e9] text-[#9b2c2c]">
-              <XCircle className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Total Provisioned Bitrate
-              </div>
-              <div className="text-2xl font-bold text-slate-800 mt-1">
-                {telemetry ? `${telemetry.active_bitrate_tbps} Tbps` : "-"}
-              </div>
-              <div className="text-xs text-slate-500 mt-0.5">
-                {telemetry
-                  ? `${telemetry.active_bitrate_gbps} Gbps Active`
-                  : "Loading..."}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-[#eaf0f6] text-[#3d5a80]">
-              <Radio className="w-5 h-5" />
-            </div>
-          </div>
+          ))}
         </div>
       </div>
 
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-bold font-mono text-slate-700">
-            Top 20 Paths by Current Load
+            Top 10 Paths by Current Load
           </h2>
           <span className="text-xs font-mono text-slate-500">
             {telemetry
               ? activeSearch
                 ? localSearchMatch
-                  ? `Filtered from Top 20 (${activeSearch.src} -> ${activeSearch.dst})`
+                  ? `Filtered from Top 10 (${activeSearch.src} -> ${activeSearch.dst})`
                   : `Fetched path (${activeSearch.src} -> ${activeSearch.dst})`
                 : `Showing ${topPaths.length} of ${telemetry.total_cached_paths} paths`
               : "Loading..."}

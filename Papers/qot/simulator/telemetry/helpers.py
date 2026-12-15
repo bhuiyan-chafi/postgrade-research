@@ -1,5 +1,8 @@
+import heapq
 from typing import Any, Dict, List, Optional, Tuple
 from app import db, enums
+
+DEFAULT_TOP_PATHS_LIMIT = 10
 
 
 def get_network_capacity() -> Dict[str, Any]:
@@ -106,18 +109,11 @@ def _get_node_path_free_slots(
     return b_slots
 
 
-def get_path_load(
-    path: Any,
-    _hop_cache: Optional[Dict[Tuple[str, str], int]] = None,
+def _build_path_load_dict(
+    node_path: List[str],
+    free_slots: int,
+    total_slots: int = enums.slots,
 ) -> Dict[str, Any]:
-    total_slots = enums.slots
-    if isinstance(path, (list, tuple)):
-        node_path = list(path)
-        free_slots = _get_node_path_free_slots(node_path, _hop_cache)
-    else:
-        node_path = list(path.get("node_path") or [])
-        free_slots = int(path.get("bottleneck_slots", total_slots))
-
     free_slots = max(0, min(free_slots, total_slots))
     consumed_slots = total_slots - free_slots
     load_pct = (consumed_slots / total_slots) * 100.0 if total_slots > 0 else 0.0
@@ -134,53 +130,121 @@ def get_path_load(
     }
 
 
+def _path_sort_key(
+    node_path: List[str],
+    hop_cache: Dict[Tuple[str, str], int],
+) -> Tuple[Tuple[int, int, str, str], int]:
+    free_slots = max(
+        0, min(_get_node_path_free_slots(node_path, hop_cache), enums.slots)
+    )
+    consumed_slots = enums.slots - free_slots
+    hops_count = max(0, len(node_path) - 1)
+    sort_key = (
+        -consumed_slots,
+        -hops_count,
+        node_path[0] if node_path else "",
+        node_path[-1] if node_path else "",
+    )
+    return sort_key, free_slots
+
+
+def get_path_load(
+    path: Any,
+    _hop_cache: Optional[Dict[Tuple[str, str], int]] = None,
+) -> Dict[str, Any]:
+    total_slots = enums.slots
+    if isinstance(path, (list, tuple)):
+        node_path = list(path)
+        free_slots = _get_node_path_free_slots(node_path, _hop_cache)
+    else:
+        node_path = list(path.get("node_path") or [])
+        free_slots = int(path.get("bottleneck_slots", total_slots))
+
+    return _build_path_load_dict(node_path, free_slots, total_slots)
+
+
 def get_paths_load(paths: List[Any]) -> List[Dict[str, Any]]:
     hop_cache: Dict[Tuple[str, str], int] = {}
     return [get_path_load(p, hop_cache) for p in paths if p]
 
 
-def _get_ranked_path_loads() -> List[Dict[str, Any]]:
+def get_top_loaded_paths(limit: int = DEFAULT_TOP_PATHS_LIMIT) -> Dict[str, Any]:
     from app import helpers as app_helpers
 
-    loads = get_paths_load(app_helpers.get_cached_topology_paths())
-    loads.sort(
-        key=lambda p: (
-            -p["consumed_slots"],
-            -p["hops_count"],
-            p["source"],
-            p["destination"],
-        )
-    )
-    for idx, item in enumerate(loads, start=1):
+    cached_paths = app_helpers.get_cached_topology_paths()
+    if limit <= 0:
+        return {
+            "nodes": app_helpers.get_topology_nodes(),
+            "total_cached_paths": sum(1 for p in cached_paths if p),
+            "top_loaded_paths": [],
+        }
+
+    hop_cache: Dict[Tuple[str, str], int] = {}
+    total_cached_paths = 0
+
+    def _iter_scored():
+        nonlocal total_cached_paths
+        for p in cached_paths:
+            if not p:
+                continue
+            total_cached_paths += 1
+            sort_key, free_slots = _path_sort_key(p, hop_cache)
+            yield (sort_key, free_slots, p)
+
+    top_entries = heapq.nsmallest(limit, _iter_scored(), key=lambda entry: entry[0])
+    top_loaded_paths: List[Dict[str, Any]] = []
+    for idx, (_, free_slots, node_path) in enumerate(top_entries, start=1):
+        item = _build_path_load_dict(list(node_path), free_slots)
         item["rank"] = idx
-    return loads
+        top_loaded_paths.append(item)
 
-
-def get_top_loaded_paths(limit: int = 20) -> Dict[str, Any]:
-    from app import helpers as app_helpers
-
-    loads = _get_ranked_path_loads()
     return {
         "nodes": app_helpers.get_topology_nodes(),
-        "total_cached_paths": len(loads),
-        "top_loaded_paths": loads[:limit],
+        "total_cached_paths": total_cached_paths,
+        "top_loaded_paths": top_loaded_paths,
     }
 
 
 def get_pair_path_load(src: str, dst: str) -> Optional[Dict[str, Any]]:
+    from app import helpers as app_helpers
+
     src = src.strip()
     dst = dst.strip()
     if not src or not dst or src == dst:
         raise ValueError("Distinct source and destination are required.")
 
-    for item in _get_ranked_path_loads():
-        if item["source"] == src and item["destination"] == dst:
-            return item
-        if item["source"] == dst and item["destination"] == src:
-            return {
-                **item,
-                "source": src,
-                "destination": dst,
-                "node_path": list(reversed(item["node_path"])),
-            }
-    return None
+    cached_paths = app_helpers.get_cached_topology_paths()
+    hop_cache: Dict[Tuple[str, str], int] = {}
+    target_path: Optional[List[str]] = None
+    reversed_match = False
+
+    for p in cached_paths:
+        if not p:
+            continue
+        if p[0] == src and p[-1] == dst:
+            target_path = list(p)
+            break
+        if p[0] == dst and p[-1] == src:
+            target_path = list(p)
+            reversed_match = True
+            break
+
+    if target_path is None:
+        return None
+
+    target_key, free_slots = _path_sort_key(target_path, hop_cache)
+    rank = 1
+    for p in cached_paths:
+        if not p:
+            continue
+        candidate_key, _ = _path_sort_key(p, hop_cache)
+        if candidate_key < target_key:
+            rank += 1
+
+    item = _build_path_load_dict(target_path, free_slots)
+    item["rank"] = rank
+    if reversed_match:
+        item["source"] = src
+        item["destination"] = dst
+        item["node_path"] = list(reversed(item["node_path"]))
+    return item

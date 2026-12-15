@@ -125,17 +125,21 @@ def run_erlang_simulation(
     bit_rates = list(parameters.bit_rates)
     weights = [float(parameters.bit_rate_percentage[str(br)]) for br in bit_rates]
     min_steady_requests = int(getattr(parameters, "min_requests", 1000))
-    max_steady_requests = int(getattr(parameters, "max_requests", 100000))
 
     start_wall = time.perf_counter()
     virtual_time = 0.0
     active_heap: list[tuple[float, str]] = []
     transient_requests = 0
+    transient_provisioned = 0
+    transient_blocked_path = 0
+    transient_blocked_spectrum = 0
+    transient_done = False
     steady_requests = 0
     provisioned = 0
     failed = 0
     blocked_due_to_path = 0
     blocked_due_to_spectrum = 0
+    rel_ci: Optional[float] = None
 
     while True:
         virtual_time += random.expovariate(arrival_rate)
@@ -157,7 +161,22 @@ def run_erlang_simulation(
 
         if virtual_time < transient_duration:
             transient_requests += 1
+            if res.get("status") == "SUCCESS":
+                transient_provisioned += 1
+            elif res.get("blocking_reason") == "spectrum":
+                transient_blocked_spectrum += 1
+            else:
+                transient_blocked_path += 1
             continue
+
+        if not transient_done:
+            transient_done = True
+            if output_path is not None:
+                with open(output_path, "a", encoding="utf-8") as f:
+                    f.write(
+                        f"total_requests={transient_requests}, successful_requests={transient_provisioned}, "
+                        f"blocked_requests_path={transient_blocked_path}, blocked_requests_spectrum={transient_blocked_spectrum}\n\n"
+                    )
 
         steady_requests += 1
         if res.get("status") == "SUCCESS":
@@ -169,13 +188,23 @@ def run_erlang_simulation(
             else:
                 blocked_due_to_path += 1
 
-        if steady_requests >= max_steady_requests:
-            break
-        if steady_requests >= min_steady_requests and 0 < failed < steady_requests:
+        if 0 < failed < steady_requests:
             bp = failed / steady_requests
             rel_ci = z * math.sqrt((1.0 - bp) / (steady_requests * bp))
-            if rel_ci <= ci_threshold:
-                break
+        else:
+            rel_ci = None
+
+        if steady_requests % 1000 == 0 and output_path is not None:
+            ci_str = f"{rel_ci:.4f}" if rel_ci is not None else "N/A"
+            with open(output_path, "a", encoding="utf-8") as f:
+                f.write(
+                    f"[{steady_requests}] successful_requests={provisioned}, "
+                    f"blocked_requests_path={blocked_due_to_path}, "
+                    f"blocked_requests_spectrum={blocked_due_to_spectrum}, ci={ci_str}\n"
+                )
+
+        if steady_requests >= min_steady_requests and rel_ci is not None and rel_ci <= ci_threshold:
+            break
 
     elapsed_sec = round(time.perf_counter() - start_wall, 3)
     blocking_prob = round(failed / steady_requests, 6) if steady_requests > 0 else 0.0
@@ -189,6 +218,7 @@ def run_erlang_simulation(
         "blocked_due_to_path": blocked_due_to_path,
         "blocked_due_to_spectrum": blocked_due_to_spectrum,
         "blocking_probability": blocking_prob,
+        "relative_ci": round(rel_ci, 6) if rel_ci is not None else None,
         "execution_time_sec": elapsed_sec,
     }
 
@@ -219,6 +249,7 @@ def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
         "blocked_due_to_path": stats["blocked_due_to_path"],
         "blocked_due_to_spectrum": stats["blocked_due_to_spectrum"],
         "blocking_probability": stats["blocking_probability"],
+        "relative_ci": stats["relative_ci"],
         "execution_time_sec": stats["execution_time_sec"],
     }
     with open(output_path, "a", encoding="utf-8") as f:

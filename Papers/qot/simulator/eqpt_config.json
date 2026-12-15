@@ -593,37 +593,37 @@
     {
       "type_variety": "FS_Ciena_QDD-ZRP-400G",
       "frequency": {
-        "min": 191.3e12,
-        "max": 196.1e12
+        "min": 191.25e12,
+        "max": 196.125e12
       },
       "mode": [
         {
-          "format": "100G-ZR+-DP-QPSK-OFEC",
-          "baud_rate": 30.07e9,
-          "OSNR": 12.5,
+          "format": "100G-O-31.5",
+          "baud_rate": 31.6e9,
+          "OSNR": 11.1,
           "bit_rate": 100e9,
-          "roll_off": 0.15,
-          "tx_osnr": 34,
+          "roll_off": 0.125,
+          "tx_osnr": 40,
           "min_spacing": 37.5e9,
           "cost": 1
         },
         {
-          "format": "200G-ZR+-DP-QPSK-OFEC",
-          "baud_rate": 60.14e9,
+          "format": "200G-E-60",
+          "baud_rate": 60.5e9,
           "OSNR": 14.0,
           "bit_rate": 200e9,
-          "roll_off": 0.15,
-          "tx_osnr": 34,
+          "roll_off": 0.0625,
+          "tx_osnr": 40,
           "min_spacing": 75e9,
           "cost": 1.5
         },
         {
-          "format": "400G-ZR+-DP-16QAM-OFEC",
-          "baud_rate": 60.14e9,
+          "format": "400G-E-ZR+",
+          "baud_rate": 60.1e9,
           "OSNR": 22.4,
           "bit_rate": 400e9,
-          "roll_off": 0.15,
-          "tx_osnr": 34,
+          "roll_off": 0.125,
+          "tx_osnr": 40,
           "min_spacing": 75e9,
           "cost": 2.5
         }
