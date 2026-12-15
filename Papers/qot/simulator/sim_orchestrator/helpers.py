@@ -1,9 +1,11 @@
 import heapq
 import http.client
 import json
+import math
 import os
 import random
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
@@ -82,47 +84,7 @@ def refresh_app_graph_cache() -> Dict[str, Any]:
     return payload
 
 
-def set_network_load() -> None:
-    from app import db, enums
-
-    load_pct = float(parameters.initial_load)
-    if not (0.0 <= load_pct <= 100.0):
-        raise ValueError(f"Invalid initial_load: {load_pct}. Must be between 0 and 100.")
-
-    blocked_slots = round(enums.slots * (load_pct / 100.0))
-    line_types = [t.lower() for t in enums.line_link_types]
-
-    with db.get_db_cursor(commit=True) as cur:
-        cur.execute(
-            "SELECT uuid, bitmap FROM links WHERE LOWER(type) = ANY(%s);",
-            (line_types,),
-        )
-        rows = cur.fetchall()
-        for row in rows:
-            current_bitmap = int(row["bitmap"])
-            if blocked_slots > 0:
-                final_bitmap = format(current_bitmap, f"0{enums.slots}b")
-                starting_index = final_bitmap.find("1" * blocked_slots)
-                if starting_index == -1:
-                    raise ValueError(
-                        f"Link '{row['uuid']}' does not have {blocked_slots} contiguous slots available."
-                    )
-                slot_mask = ((1 << blocked_slots) - 1) << (
-                    enums.slots - (starting_index + blocked_slots)
-                )
-                new_bitmap = current_bitmap & ~slot_mask
-            else:
-                new_bitmap = current_bitmap
-
-            cur.execute(
-                "UPDATE links SET bitmap = %s WHERE uuid = %s;",
-                (new_bitmap, row["uuid"]),
-            )
-
-    refresh_app_graph_cache()
-
-
-def reset_topology(apply_initial_load: bool = True) -> None:
+def reset_topology() -> None:
     from app import db, enums
 
     full_bitmap = (1 << enums.slots) - 1
@@ -130,21 +92,17 @@ def reset_topology(apply_initial_load: bool = True) -> None:
         cur.execute("TRUNCATE TABLE media_channels RESTART IDENTITY CASCADE;")
         cur.execute("UPDATE links SET bitmap = %s;", (full_bitmap,))
 
-    if apply_initial_load:
-        set_network_load()
-    else:
-        refresh_app_graph_cache()
+    refresh_app_graph_cache()
 
 
 def provision_lightpath(
     src: str,
     dst: str,
     bitrate: float,
-    test_case: str = "economic",
 ) -> Dict[str, Any]:
     return _api.post_json(
         "/api/provision",
-        {"src": src, "dst": dst, "bitrate": bitrate, "test_case": test_case},
+        {"src": src, "dst": dst, "bitrate": bitrate},
     )
 
 
@@ -154,25 +112,32 @@ def teardown_lightpath(channel_uuid: str) -> Dict[str, Any]:
 
 def run_erlang_simulation(
     erlang: float,
-    test_case: str = "economic",
     output_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    arrival_rate = float(erlang) / float(parameters.holding_time)
-    holding_rate = 1.0 / float(parameters.holding_time)
+    holding_time = float(parameters.initial_holding_time)
+    arrival_rate = float(erlang) / holding_time
+    holding_rate = 1.0 / holding_time
+    transient_duration = float(parameters.transient_phase_duration)
+    ci_threshold = float(parameters.ci_threshold)
+    z = float(parameters.z)
     nodes = list(parameters.nodes)
+    busy_nodes = set(parameters.busy_nodes)
     bit_rates = list(parameters.bit_rates)
     weights = [float(parameters.bit_rate_percentage[str(br)]) for br in bit_rates]
-    total_requests = int(parameters.number_of_requests)
-    log_interval = int(getattr(parameters, "log_every_n_requests", 0) or 0)
+    min_steady_requests = int(getattr(parameters, "min_requests", 1000))
+    max_steady_requests = int(getattr(parameters, "max_requests", 100000))
 
+    start_wall = time.perf_counter()
     virtual_time = 0.0
     active_heap: list[tuple[float, str]] = []
+    transient_requests = 0
+    steady_requests = 0
     provisioned = 0
     failed = 0
     blocked_due_to_path = 0
     blocked_due_to_spectrum = 0
 
-    for req_num in range(1, total_requests + 1):
+    while True:
         virtual_time += random.expovariate(arrival_rate)
 
         while active_heap and active_heap[0][0] <= virtual_time:
@@ -181,13 +146,22 @@ def run_erlang_simulation(
 
         src, dst = random.sample(nodes, 2)
         bitrate = random.choices(bit_rates, weights=weights, k=1)[0]
-        res = provision_lightpath(src, dst, bitrate, test_case=test_case)
+        _is_busy_pair = src in busy_nodes and dst in busy_nodes
+
+        res = provision_lightpath(src, dst, bitrate)
 
         if res.get("status") == "SUCCESS":
-            provisioned += 1
             ch_uuid = res["spectrum_assignment"]["channel_uuid"]
             duration = random.expovariate(holding_rate)
             heapq.heappush(active_heap, (virtual_time + duration, ch_uuid))
+
+        if virtual_time < transient_duration:
+            transient_requests += 1
+            continue
+
+        steady_requests += 1
+        if res.get("status") == "SUCCESS":
+            provisioned += 1
         else:
             failed += 1
             if res.get("blocking_reason") == "spectrum":
@@ -195,30 +169,34 @@ def run_erlang_simulation(
             else:
                 blocked_due_to_path += 1
 
-        if output_path and log_interval > 0 and req_num % log_interval == 0:
-            write_progress_line(
-                output_path, req_num, total_requests, provisioned, failed
-            )
+        if steady_requests >= max_steady_requests:
+            break
+        if steady_requests >= min_steady_requests and 0 < failed < steady_requests:
+            bp = failed / steady_requests
+            rel_ci = z * math.sqrt((1.0 - bp) / (steady_requests * bp))
+            if rel_ci <= ci_threshold:
+                break
 
-    if output_path and log_interval > 0 and total_requests >= log_interval:
-        with open(output_path, "a", encoding="utf-8") as f:
-            f.write("\n")
+    elapsed_sec = round(time.perf_counter() - start_wall, 3)
+    blocking_prob = round(failed / steady_requests, 6) if steady_requests > 0 else 0.0
 
     return {
-        "test_case": test_case,
         "erlang": erlang,
-        "initial_network_load": parameters.initial_load,
+        "transient_requests": transient_requests,
+        "steady_requests": steady_requests,
         "provisioned": provisioned,
         "failed": failed,
         "blocked_due_to_path": blocked_due_to_path,
         "blocked_due_to_spectrum": blocked_due_to_spectrum,
+        "blocking_probability": blocking_prob,
+        "execution_time_sec": elapsed_sec,
     }
 
 
-def init_result_file(test_case: str, initial_load: Any) -> Path:
+def init_result_file(filename: str = "base_case.txt") -> Path:
     results_dir = ORCHESTRATOR_DIR / "results"
     results_dir.mkdir(parents=True, exist_ok=True)
-    output_path = results_dir / f"{test_case}_load_{initial_load}.txt"
+    output_path = results_dir / filename
     output_path.write_text("", encoding="utf-8")
     return output_path
 
@@ -230,31 +208,18 @@ def write_erlang_header(output_path: Path, erlang: Any) -> None:
         f.write(header)
 
 
-def write_progress_line(
-    output_path: Path,
-    completed: int,
-    total: int,
-    provisioned: int,
-    failed: int,
-) -> None:
-    line = (
-        f"[{completed}/{total}] "
-        f"successful_requests={provisioned}, blocked_requests={failed}\n"
-    )
-    with open(output_path, "a", encoding="utf-8") as f:
-        f.write(line)
-
-
 def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
     record = {
-        "test_case": stats["test_case"],
         "bitrate": "Dynamic",
         "load": stats["erlang"],
-        "initial_network_load": stats["initial_network_load"],
+        "transient_requests": stats["transient_requests"],
+        "steady_requests": stats["steady_requests"],
         "successful_requests": stats["provisioned"],
         "blocked_requests": stats["failed"],
         "blocked_due_to_path": stats["blocked_due_to_path"],
         "blocked_due_to_spectrum": stats["blocked_due_to_spectrum"],
+        "blocking_probability": stats["blocking_probability"],
+        "execution_time_sec": stats["execution_time_sec"],
     }
     with open(output_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, indent=4) + "\n\n")

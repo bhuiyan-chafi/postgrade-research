@@ -12,31 +12,15 @@ bp = Blueprint("main", __name__)
 bp.register_blueprint(telemetry_bp)
 
 
-def _endpoint_counts_by_device():
-    counts = {}
-    for e in db.get_endpoints():
-        did = str(e["device_id"])
-        c = counts.setdefault(did, [0, 0])
-        etype = (e.get("endpoint_type") or "").lower()
-        if etype in enums.input_port_types:
-            c[0] += 1
-        elif etype in enums.output_port_types:
-            c[1] += 1
-    return counts
-
-
 @bp.route("/api/devices-links")
 def api_devices_links():
     try:
-        ep_counts = _endpoint_counts_by_device()
         devices = [
             {
                 "uuid": str(d["uuid"]),
                 "name": d["name"],
                 "type": d["type"],
                 "model": d["model"],
-                "och_count": ep_counts.get(str(d["uuid"]), [0, 0])[0],
-                "oms_count": ep_counts.get(str(d["uuid"]), [0, 0])[1],
                 "total_endpoints": int(d.get("total_endpoints", 0)),
             }
             for d in db.get_devices()
@@ -67,47 +51,30 @@ def api_topology():
     try:
         devices = db.get_devices()
         links = db.get_links()
-        ep_counts = _endpoint_counts_by_device()
 
-        node_category = {}
-        nodes = []
-        for d in devices:
-            dtype = (d.get("type") or "").lower()
-            cat = "terminal" if dtype in enums.terminal_types else "multiplexer"
-            node_category[d["name"]] = cat
-            c = ep_counts.get(str(d["uuid"]), [0, 0])
-            nodes.append({
+        nodes = [
+            {
                 "id": d["name"],
                 "uuid": str(d["uuid"]),
                 "name": d["name"],
                 "type": d["type"],
                 "model": d["model"],
-                "category": cat,
-                "och_count": c[0],
-                "oms_count": c[1],
                 "total_endpoints": int(d.get("total_endpoints", 0)),
-            })
+            }
+            for d in devices
+        ]
 
         grouped = {}
         for l in links:
             u, v = l["src_device"], l["dst_device"]
             key = (u, v) if u <= v else (v, u)
             if key not in grouped:
-                cu = node_category.get(key[0], "multiplexer")
-                cv = node_category.get(key[1], "multiplexer")
-                if {cu, cv} == {"terminal", "multiplexer"}:
-                    edge_cat = "terminal-multiplexer"
-                elif cu == "multiplexer" and cv == "multiplexer":
-                    edge_cat = "multiplexer-multiplexer"
-                else:
-                    edge_cat = "other"
                 grouped[key] = {
                     "id": f"{key[0]}--{key[1]}",
                     "source": key[0],
                     "target": key[1],
                     "count": 0,
                     "distance_km": 0.0,
-                    "category": edge_cat,
                     "link_type": l["link_type"],
                     "available_fsus": 0,
                     "total_fsus": 0,
@@ -137,14 +104,9 @@ def api_stats():
         endpoints = db.get_endpoints()
         return jsonify({
             "devices_count": len(devices),
-            "transponders_count": sum(1 for d in devices if (d.get("type") or "").lower() in enums.terminal_types),
             "roadms_count": sum(1 for d in devices if (d.get("type") or "").lower() in enums.multiplexer_types),
             "endpoints_count": len(endpoints),
-            "och_endpoints_count": sum(1 for e in endpoints if (e.get("endpoint_type") or "").lower() in enums.input_port_types),
-            "oms_endpoints_count": sum(1 for e in endpoints if (e.get("endpoint_type") or "").lower() in enums.output_port_types),
             "links_count": len(links),
-            "och_links_count": sum(1 for l in links if (l.get("link_type") or "").lower() in enums.input_port_types),
-            "oms_links_count": sum(1 for l in links if (l.get("link_type") or "").lower() not in enums.input_port_types),
         })
     except Exception as err:
         return jsonify({"error": str(err)}), 500
@@ -213,26 +175,20 @@ def api_provision():
         bitrate_gbps = 0.0
         src = ""
         dst = ""
-        test_case = "economic"
         if request.method == "POST":
             data = request.get_json(silent=True) or {}
             bitrate_gbps = float(data.get("bitrate", 0))
             src = data.get("src", "")
             dst = data.get("dst", "")
-            test_case = str(data.get("test_case") or "economic").strip().lower()
         if not src or not dst or bitrate_gbps <= 0:
             return jsonify({"status": "FAILED", "error": "Invalid src, dst, or bitrate."}), 400
-        if test_case not in ("economic", "resourceful"):
-            return jsonify({"status": "FAILED", "error": f"Invalid test_case '{test_case}'."}), 400
 
         bitrate = float(bitrate_gbps) * 1e9
         logger.info(f"Simulating for {src}->{dst} with {bitrate_gbps}Gbps")
-        # sending for path computation
         path_result = helpers.compute_path(
             src=src,
             dst=dst,
             bit_rate=bitrate,
-            test_case=test_case,
         )
 
         selected_paths = path_result.get("selected_paths", [])
@@ -254,21 +210,13 @@ def api_provision():
             if sim_status == "SUCCESS"
             else (path_result.get("blocking_reason") or "path")
         )
-        # spectrum assignment
+
         sa_result = None
         if sim_status == "SUCCESS":
             sa_result = helpers.spectrum_assignment(selected_paths)
             if not sa_result.get("allocated"):
-                fallback_paths = path_result.get("fallback_paths") or []
-                if fallback_paths:
-                    fallback_sa = helpers.spectrum_assignment(fallback_paths)
-                    if fallback_sa.get("allocated"):
-                        selected_paths = fallback_paths
-                        qot_data = selected_paths[0].get("qot", {})
-                        sa_result = fallback_sa
-                if not sa_result.get("allocated"):
-                    sim_status = "FAILED"
-                    blocking_reason = "spectrum"
+                sim_status = "FAILED"
+                blocking_reason = "spectrum"
 
         failed_uuid = None
         if sim_status == "FAILED":

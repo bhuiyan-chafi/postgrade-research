@@ -87,16 +87,14 @@ def check_health() -> Dict[str, Any]:
 
 
 def get_devices() -> List[Dict[str, Any]]:
-    """Retrieve all devices along with their endpoint count breakdown."""
+    """Retrieve all devices along with their endpoint count."""
     query = """
         SELECT
             d.uuid,
             d.name,
             d.type,
             d.model,
-            COUNT(e.uuid) AS total_endpoints,
-            COUNT(CASE WHEN e.type = 'och' THEN 1 END) AS och_count,
-            COUNT(CASE WHEN e.type = 'oms' THEN 1 END) AS oms_count
+            COUNT(e.uuid) AS total_endpoints
         FROM devices d
         LEFT JOIN device_endpoints e ON d.uuid = e.device_id
         GROUP BY d.uuid, d.name, d.type, d.model

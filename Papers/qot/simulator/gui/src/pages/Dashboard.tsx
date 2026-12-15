@@ -3,7 +3,6 @@ import {
   Activity,
   Cable,
   CheckCircle2,
-  Cpu,
   Gauge,
   GitFork,
   Layers,
@@ -78,7 +77,7 @@ export default function Dashboard() {
   }, [load]);
 
   const topPaths = telemetry?.top_loaded_paths ?? [];
-  const terminalNodes = telemetry?.terminal_nodes ?? [];
+  const nodes = telemetry?.nodes ?? [];
   const localSearchMatch = activeSearch
     ? findInTopPaths(topPaths, activeSearch.src, activeSearch.dst)
     : null;
@@ -204,9 +203,7 @@ export default function Dashboard() {
               {stats?.devices_count ?? "-"}
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
-              {stats
-                ? `${stats.transponders_count} Transponders, ${stats.roadms_count} ROADMs`
-                : "Loading..."}
+              {stats ? `${stats.roadms_count} Optical ROADMs` : "Loading..."}
             </div>
           </div>
           <div className="p-2.5 rounded-lg bg-[#eaf0f6] text-[#3d5a80]">
@@ -223,9 +220,7 @@ export default function Dashboard() {
               {stats?.endpoints_count ?? "-"}
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
-              {stats
-                ? `${stats.och_endpoints_count} Terminal, ${stats.oms_endpoints_count} Multiplexer Ports`
-                : "Loading..."}
+              {stats ? "Optical Line Ports" : "Loading..."}
             </div>
           </div>
           <div className="p-2.5 rounded-lg bg-[#e7f3ee] text-[#276749]">
@@ -242,9 +237,7 @@ export default function Dashboard() {
               {stats?.links_count ?? "-"}
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
-              {stats
-                ? `${stats.och_links_count} Terminal, ${stats.oms_links_count} Multiplexer`
-                : "Loading..."}
+              {stats ? "Optical Line Links" : "Loading..."}
             </div>
           </div>
           <div className="p-2.5 rounded-lg bg-[#f9f1e1] text-[#8a5a18]">
@@ -270,7 +263,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -327,25 +320,6 @@ export default function Dashboard() {
           </div>
           <div className="p-2.5 rounded-lg bg-[#e6f4f6] text-[#1d6b78]">
             <Layers className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Physical Resources
-            </div>
-            <div className="text-2xl font-bold text-slate-800 mt-1">
-              {telemetry
-                ? `${telemetry.used_transceivers} / ${telemetry.total_transceivers}`
-                : "-"}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {telemetry ? "In Use / Total Transceivers" : "Loading..."}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-[#faeaf0] text-[#9b2c59]">
-            <Cpu className="w-5 h-5" />
           </div>
         </div>
       </div>
@@ -453,7 +427,7 @@ export default function Dashboard() {
                 className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-[#3d5a80]"
               >
                 <option value="">Select Source...</option>
-                {terminalNodes.map((n) => (
+                {nodes.map((n) => (
                   <option key={n} value={n}>
                     {n}
                   </option>
@@ -467,7 +441,7 @@ export default function Dashboard() {
                 className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-[#3d5a80]"
               >
                 <option value="">Select Destination...</option>
-                {terminalNodes.map((n) => (
+                {nodes.map((n) => (
                   <option key={n} value={n} disabled={n === srcInput}>
                     {n}
                   </option>

@@ -626,16 +626,6 @@
           "tx_osnr": 34,
           "min_spacing": 75e9,
           "cost": 2.5
-        },
-        {
-          "format": "400G-ZR-DP-16QAM-CFEC",
-          "baud_rate": 59.84e9,
-          "OSNR": 24.8,
-          "bit_rate": 400e9,
-          "roll_off": 0.15,
-          "tx_osnr": 34,
-          "min_spacing": 75e9,
-          "cost": 2.5
         }
       ]
     },

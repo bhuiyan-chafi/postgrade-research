@@ -40,6 +40,8 @@ services:
       - ./app:/app/app
       - ./telemetry:/app/telemetry
       - ./gnpy:/app/gnpy
+      - ./sim_orchestrator:/app/sim_orchestrator
+      - ./eqpt_config.json:/app/eqpt_config.json:ro
 
   gui:
     build:

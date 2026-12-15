@@ -85,7 +85,7 @@ export default function Topology() {
 
     const defs = svg.append("defs");
 
-    // Rainbow gradient for multiplexer (ROADM) nodes
+    // Rainbow gradient for ROADM nodes
     const nodeGrad = defs
       .append("linearGradient")
       .attr("id", "node-rainbow-grad")
@@ -97,10 +97,10 @@ export default function Topology() {
       nodeGrad.append("stop").attr("offset", s.offset).attr("stop-color", s.color);
     });
 
-    // Per-edge userSpaceOnUse gradients for multiplexer <-> multiplexer links
+    // Per-edge userSpaceOnUse gradients for ROADM <-> ROADM links
     const edgeGradients = defs
       .selectAll<SVGLinearGradientElement, SimLink>("linearGradient.edge-grad")
-      .data(simLinks.filter((l) => l.category === "multiplexer-multiplexer"))
+      .data(simLinks)
       .enter()
       .append("linearGradient")
       .attr("class", "edge-grad")
@@ -115,11 +115,8 @@ export default function Topology() {
     });
 
     const gradIdByEdge = new Map<string, string>();
-    let gIdx = 0;
-    simLinks.forEach((l) => {
-      if (l.category === "multiplexer-multiplexer") {
-        gradIdByEdge.set(l.id, `url(#edge-rainbow-${gIdx++})`);
-      }
+    simLinks.forEach((l, i) => {
+      gradIdByEdge.set(l.id, `url(#edge-rainbow-${i})`);
     });
 
     const viewport = svg.append("g").attr("class", "viewport");
@@ -143,14 +140,8 @@ export default function Topology() {
       .data(simLinks)
       .enter()
       .append("line")
-      .attr("stroke", (d) =>
-        d.category === "terminal-multiplexer"
-          ? "#cf3a3a"
-          : d.category === "multiplexer-multiplexer"
-          ? gradIdByEdge.get(d.id) || "#3d5a80"
-          : "#94a3b8"
-      )
-      .attr("stroke-width", (d) => (d.category === "multiplexer-multiplexer" ? 4 : 2.5))
+      .attr("stroke", (d) => gradIdByEdge.get(d.id) || "#3d5a80")
+      .attr("stroke-width", 4)
       .attr("stroke-linecap", "round")
       .style("cursor", "pointer")
       .on("click", (event, d) => {
@@ -181,9 +172,7 @@ export default function Topology() {
       .attr("height", 20)
       .attr("y", -10)
       .attr("fill", "#ffffff")
-      .attr("stroke", (d) =>
-        d.category === "terminal-multiplexer" ? "#e8b4b4" : "#cbd5e1"
-      )
+      .attr("stroke", "#cbd5e1")
       .attr("stroke-width", 1);
 
     edgeLabels
@@ -193,9 +182,7 @@ export default function Topology() {
       .attr("font-size", "11px")
       .attr("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace")
       .attr("font-weight", "600")
-      .attr("fill", (d) =>
-        d.category === "terminal-multiplexer" ? "#b42b2b" : "#334155"
-      )
+      .attr("fill", "#334155")
       .text((d) =>
         d.distance_km > 0 ? `${d.label} · ${d.distance_km}km` : d.label
       );
@@ -226,12 +213,10 @@ export default function Topology() {
     // Outer subtle ring
     nodeGroup
       .append("circle")
-      .attr("r", (d) => (d.category === "multiplexer" ? 24 : 20))
-      .attr("fill", (d) =>
-        d.category === "terminal" ? "#94a3b8" : "url(#node-rainbow-grad)"
-      )
-      .attr("stroke", (d) => (d.category === "terminal" ? "#475569" : "#ffffff"))
-      .attr("stroke-width", (d) => (d.category === "terminal" ? 2 : 3))
+      .attr("r", 24)
+      .attr("fill", "url(#node-rainbow-grad)")
+      .attr("stroke", "#ffffff")
+      .attr("stroke-width", 3)
       .style("filter", "drop-shadow(0 1px 2px rgba(15, 23, 42, 0.16))");
 
     // Inner role tag
@@ -243,13 +228,13 @@ export default function Topology() {
       .attr("font-weight", "700")
       .attr("fill", "#ffffff")
       .style("pointer-events", "none")
-      .text((d) => (d.category === "terminal" ? "TRX" : "RDM"));
+      .text("RDM");
 
     // Node name label below circle
     nodeGroup
       .append("text")
       .attr("text-anchor", "middle")
-      .attr("y", (d) => (d.category === "multiplexer" ? 39 : 35))
+      .attr("y", 39)
       .attr("font-size", "12px")
       .attr("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace")
       .attr("font-weight", "600")
@@ -262,7 +247,7 @@ export default function Topology() {
         "link",
         forceLink<SimNode, SimLink>(simLinks)
           .id((d) => d.id)
-          .distance((d) => (d.category === "terminal-multiplexer" ? 130 : 220))
+          .distance(220)
       )
       .force("charge", forceManyBody().strength(-580))
       .force("center", forceCenter(width / 2, height / 2))
@@ -401,7 +386,7 @@ export default function Topology() {
                   {selected.data.type} &middot; <code className="text-slate-700">{selected.data.model}</code>
                 </div>
                 <div className="font-mono text-slate-600">
-                  Endpoints: {selected.data.total_endpoints} (Terminal {selected.data.och_count}, Multiplexer {selected.data.oms_count})
+                  Endpoints: {selected.data.total_endpoints}
                 </div>
               </>
             ) : (
@@ -424,10 +409,6 @@ export default function Topology() {
         {/* Legend */}
         <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-4 bg-white/95 border border-slate-200 rounded-lg px-3.5 py-2 text-xs text-slate-600 shadow-xs">
           <div className="flex items-center gap-1.5">
-            <span className="w-3.5 h-3.5 rounded-full bg-[#94a3b8] border border-[#475569]" />
-            <span>Terminal</span>
-          </div>
-          <div className="flex items-center gap-1.5">
             <span
               className="w-3.5 h-3.5 rounded-full"
               style={{
@@ -435,11 +416,7 @@ export default function Topology() {
                   "linear-gradient(135deg, #dc4c4c, #e08b36, #d4b738, #3b9d72, #3d7ec2, #7a5ac2)",
               }}
             />
-            <span>ROADM / Multiplexer</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-5 h-0.5 bg-[#cf3a3a] rounded" />
-            <span>Terminal &harr; Multiplexer</span>
+            <span>Optical ROADM</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span
@@ -449,7 +426,7 @@ export default function Topology() {
                   "linear-gradient(90deg, #dc4c4c, #e08b36, #d4b738, #3b9d72, #3d7ec2, #7a5ac2)",
               }}
             />
-            <span>Multiplexer &harr; Multiplexer</span>
+            <span>Optical Line</span>
           </div>
         </div>
       </div>

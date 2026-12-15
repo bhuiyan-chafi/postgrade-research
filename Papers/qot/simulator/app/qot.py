@@ -18,15 +18,30 @@ from gnpy.topology.request import (
 )
 
 from . import db
-from .enums import terminal_types, multiplexer_types, span_target_length, default_edfa_variety, default_fiber_variety, fiber_loss_coef, f_min, min_slot_granularity, band
+from .enums import multiplexer_types, span_target_length, default_edfa_variety, default_fiber_variety, fiber_loss_coef, f_min, min_slot_granularity, band
 logger = logging.getLogger("qot.py")
 logging.getLogger("gnpy.topology.request").setLevel(logging.WARNING)
 
 DEVICE_TYPE_CACHE: Dict[str, Tuple[str, str]] = {}
+_EQUIPMENT_CACHE: Optional[Dict[str, Any]] = None
 
 
 def reset_device_type_cache() -> None:
+    global _EQUIPMENT_CACHE
     DEVICE_TYPE_CACHE.clear()
+    _EQUIPMENT_CACHE = None
+
+
+def _get_terminal_device() -> str:
+    from sim_orchestrator.parameters import terminal_device
+    return str(terminal_device)
+
+
+def _load_equipment(eqpt_path: Path) -> Dict[str, Any]:
+    global _EQUIPMENT_CACHE
+    if _EQUIPMENT_CACHE is None:
+        _EQUIPMENT_CACHE = load_equipments_and_configs(eqpt_path, [], [])
+    return deepcopy(_EQUIPMENT_CACHE)
 
 
 def calculate_mode_spacing(
@@ -61,7 +76,6 @@ def get_eqpt_config_path() -> Path:
 def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
     if device_name in DEVICE_TYPE_CACHE:
         return DEVICE_TYPE_CACHE[device_name]
-    # conneting to db for fetching device types
     with db.get_db_cursor() as cur:
         cur.execute(
             "SELECT type, model FROM devices WHERE name = %s LIMIT 1;", (device_name,))
@@ -70,13 +84,7 @@ def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
         raise ValueError(f"Device '{device_name}' not found in database.")
     device_type = row["type"].lower()
     type_variety = row["model"]
-    # logger.info(
-    #     f"Detected device-type: [{device_type}] and model: [{type_variety}]")
-    if device_type in terminal_types:
-        res = ("Transceiver", type_variety)
-        DEVICE_TYPE_CACHE[device_name] = res
-        return res
-    elif device_type in multiplexer_types:
+    if device_type in multiplexer_types:
         res = ("Roadm", type_variety)
         DEVICE_TYPE_CACHE[device_name] = res
         return res
@@ -85,21 +93,36 @@ def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
 
 
 def translate_path_to_gnpy_topology(
-    selected_path: Dict[str, Any]
-) -> Dict[str, Any]:
+    selected_path: Dict[str, Any],
+    trx_type: str,
+) -> Tuple[Dict[str, Any], str, str]:
     elements_dict: Dict[str, Dict[str, Any]] = {}
     connections: List[Dict[str, str]] = []
 
     hops = selected_path.get("hops", [])
     node_path = selected_path.get("node_path", [])
-    # 1. Register all nodes encountered in node_path
+    src_trx_uid = f"trx_{node_path[0]}"
+    dst_trx_uid = f"trx_{node_path[-1]}"
+
+    elements_dict[src_trx_uid] = {
+        "uid": src_trx_uid,
+        "type": "Transceiver",
+        "type_variety": trx_type,
+    }
     for node_name in node_path:
         device_type, type_variety = adapt_devices_with_gnpy(node_name)
         elements_dict[node_name] = {
             "uid": node_name,
             "type": device_type,
-            "type_variety": type_variety
+            "type_variety": type_variety,
         }
+    elements_dict[dst_trx_uid] = {
+        "uid": dst_trx_uid,
+        "type": "Transceiver",
+        "type_variety": trx_type,
+    }
+
+    connections.append({"from_node": src_trx_uid, "to_node": node_path[0]})
 
     # break the single links into fiber spans and select the edfa
     for hop_idx, hop in enumerate(hops, start=1):
@@ -107,14 +130,10 @@ def translate_path_to_gnpy_topology(
         v = hop["dst_device"]
         length = float(hop.get("length", 0.0))
 
-        # client links that needs no edfa
         if length <= 0.0:
-            # logger.info(
-            #     f"client link hop: [{hop_idx}] {u} -> {v}")
             connections.append({"from_node": u, "to_node": v})
             continue
 
-        # line links that requires SPANs and EDFAs
         n_spans = max(1, math.ceil(length/span_target_length))
 
         current_node = u
@@ -131,38 +150,31 @@ def translate_path_to_gnpy_topology(
                     "length_units": "km"
                 },
             }
-            # node to span (fiber) connection
             connections.append(
                 {"from_node": current_node, "to_node": fiber_uid})
             current_node = fiber_uid
 
-            # add fiber
             if s_idx < n_spans:
                 edfa_uid = f"Edfa_{u}_{v}_span{s_idx}"
-                chosen_edfa_variety = default_edfa_variety
                 elements_dict[edfa_uid] = {
                     "uid": edfa_uid,
                     "type": "Edfa",
-                    "type_variety": chosen_edfa_variety
+                    "type_variety": default_edfa_variety,
                 }
-                # Connect Fiber -> EDFA
                 connections.append(
                     {"from_node": current_node, "to_node": edfa_uid})
                 current_node = edfa_uid
 
-        # Connect last span element to destination ROADM v
         connections.append({"from_node": current_node, "to_node": v})
+
+    connections.append({"from_node": node_path[-1], "to_node": dst_trx_uid})
 
     gnpy_topology = {
         "network_name": f"Topology_{selected_path.get('path_id', 1)}_{'_'.join(node_path)}",
         "elements": list(elements_dict.values()),
         "connections": connections,
     }
-    # logging the translated topology
-    # logger.info("Translated GNPy topology:\n%s",
-    #             json.dumps(gnpy_topology, indent=2))
-
-    return gnpy_topology
+    return gnpy_topology, src_trx_uid, dst_trx_uid
 
 
 def _path_topology_signature(
@@ -187,11 +199,10 @@ def _build_designed_gnpy_network(
     si_f_max: float,
     power_watts: float,
     tx_power_watts: float,
-) -> Any:
-    node_path = path_dict.get("node_path", [])
-    source = node_path[0]
-    destination = node_path[-1]
-    gnpy_topology = translate_path_to_gnpy_topology(path_dict)
+) -> Tuple[Any, str, str]:
+    gnpy_topology, src_trx_uid, dst_trx_uid = translate_path_to_gnpy_topology(
+        path_dict, trx_type
+    )
     network = network_from_json(deepcopy(gnpy_topology), sim_equipment)
     add_missing_elements_in_network(network, sim_equipment)
 
@@ -199,13 +210,13 @@ def _build_designed_gnpy_network(
         1, int(math.floor((si_f_max - si_f_min) / ref_spacing))
     )
     ref_params = {
-        "request_id": f"ref_{source}_{destination}_p{path_dict.get('path_id', 1)}",
-        "source": source,
-        "destination": destination,
+        "request_id": f"ref_{src_trx_uid}_{dst_trx_uid}_p{path_dict.get('path_id', 1)}",
+        "source": src_trx_uid,
+        "destination": dst_trx_uid,
         "trx_type": trx_type,
         "trx_mode": "",
         "format": "",
-        "nodes_list": [destination],
+        "nodes_list": [dst_trx_uid],
         "loose_list": ["STRICT"],
         "spacing": ref_spacing,
         "power": power_watts,
@@ -222,7 +233,7 @@ def _build_designed_gnpy_network(
         set_connector_losses=True,
         verbose=False,
     )
-    return network
+    return network, src_trx_uid, dst_trx_uid
 
 
 def quality_of_transmission(
@@ -240,10 +251,10 @@ def quality_of_transmission(
     eqpt_path = get_eqpt_config_path()
 
     try:
-        # Load equipment profiles
-        equipment = load_equipments_and_configs(eqpt_path, [], [])
-        sim_equipment = deepcopy(equipment)
-        _, trx_type = adapt_devices_with_gnpy(source)
+        sim_equipment = _load_equipment(eqpt_path)
+        trx_type = _get_terminal_device()
+        if trx_type not in sim_equipment["Transceiver"]:
+            raise ValueError(f"Transceiver model '{trx_type}' not found in eqpt_config.json.")
 
         modes = sim_equipment["Transceiver"][trx_type].mode
         if bit_rate:
@@ -269,9 +280,9 @@ def quality_of_transmission(
         )
 
         # Cache designed GNPy networks within this QoT evaluation by hop signature
-        designed_networks: Dict[Tuple[Tuple[str, str, float], ...], Any] = {}
+        designed_networks: Dict[Tuple[Tuple[str, str, float], ...], Tuple[Any, str, str]] = {}
 
-        def _get_base_network(path_dict: Dict[str, Any]) -> Any:
+        def _get_base_network(path_dict: Dict[str, Any]) -> Tuple[Any, str, str]:
             sig = _path_topology_signature(path_dict)
             if sig not in designed_networks:
                 designed_networks[sig] = _build_designed_gnpy_network(
@@ -376,47 +387,101 @@ def quality_of_transmission(
             selected_min_osnr = cand_min_osnr
             propagated_nch = 1
 
+            prop_cache: Dict[Tuple[Tuple[str, str, float], ...], Optional[Dict[str, Any]]] = {}
+
             for alloc in allocations:
                 alloc_path = alloc["path"]
-                base_network = _get_base_network(alloc_path)
-                path_network = deepcopy(base_network)
+                sig = _path_topology_signature(alloc_path)
+                if sig not in prop_cache:
+                    base_network, src_trx_uid, dst_trx_uid = _get_base_network(alloc_path)
+                    path_network = deepcopy(base_network)
 
-                srv_params = {
-                    "request_id": f"srv_{source}_{destination}_{int(bit_rate / 1e9)}G_p{alloc['path_index']}",
-                    "source": source,
-                    "destination": destination,
-                    "trx_type": trx_type,
-                    "trx_mode": None,
-                    "format": None,
-                    "nodes_list": [destination],
-                    "loose_list": ["STRICT"],
-                    "spacing": cand_spacing,
-                    "baud_rate": None,
-                    "bit_rate": cand_bit_rate,
-                    "path_bandwidth": cand_bit_rate,
-                    "roll_off": cand_roll_off,
-                    "tx_osnr": cand_tx_osnr,
-                    "equalization_offset_db": float(cand_mode.get("equalization_offset_db", 0.0)),
-                    "penalties": cand_mode.get("penalties", {}),
-                    "power": power_watts,
-                    "tx_power": tx_power_watts,
-                    "f_min": si_f_min,
-                    "f_max": si_f_max,
-                    "effective_freq_slot": None,
-                }
-                cand_req = PathRequest(**srv_params)
-                path = compute_constrained_path(path_network, cand_req)
-                opt_res = propagate_and_optimize_mode(
-                    path, cand_req, cand_equipment)
+                    srv_params = {
+                        "request_id": f"srv_{source}_{destination}_{int(bit_rate / 1e9)}G_p{alloc['path_index']}",
+                        "source": src_trx_uid,
+                        "destination": dst_trx_uid,
+                        "trx_type": trx_type,
+                        "trx_mode": None,
+                        "format": None,
+                        "nodes_list": [dst_trx_uid],
+                        "loose_list": ["STRICT"],
+                        "spacing": cand_spacing,
+                        "baud_rate": None,
+                        "bit_rate": cand_bit_rate,
+                        "path_bandwidth": cand_bit_rate,
+                        "roll_off": cand_roll_off,
+                        "tx_osnr": cand_tx_osnr,
+                        "equalization_offset_db": float(cand_mode.get("equalization_offset_db", 0.0)),
+                        "penalties": cand_mode.get("penalties", {}),
+                        "power": power_watts,
+                        "tx_power": tx_power_watts,
+                        "f_min": si_f_min,
+                        "f_max": si_f_max,
+                        "effective_freq_slot": None,
+                    }
+                    cand_req = PathRequest(**srv_params)
+                    path = compute_constrained_path(path_network, cand_req)
+                    opt_res = propagate_and_optimize_mode(
+                        path, cand_req, cand_equipment)
 
-                if isinstance(opt_res, (tuple, list)) and len(opt_res) >= 2:
-                    cand_path, cand_mode_info = opt_res[0], opt_res[1]
-                elif isinstance(opt_res, (tuple, list)) and len(opt_res) == 1:
-                    cand_path, cand_mode_info = opt_res[0], None
-                else:
-                    cand_path, cand_mode_info = opt_res, None
+                    if isinstance(opt_res, (tuple, list)) and len(opt_res) >= 2:
+                        cand_path, cand_mode_info = opt_res[0], opt_res[1]
+                    elif isinstance(opt_res, (tuple, list)) and len(opt_res) == 1:
+                        cand_path, cand_mode_info = opt_res[0], None
+                    else:
+                        cand_path, cand_mode_info = opt_res, None
 
-                if not cand_path or not cand_mode_info:
+                    if not cand_path or not cand_mode_info:
+                        prop_cache[sig] = None
+                    else:
+                        s_fmt = cand_mode_info.get("format", "unknown")
+                        s_br = float(cand_mode_info.get("bit_rate", bit_rate))
+                        s_baud = float(cand_mode_info.get("baud_rate", si_default.baud_rate))
+                        s_roff = float(cand_mode_info.get("roll_off", si_default.roll_off))
+                        s_osnr = float(cand_mode_info.get("OSNR", 11.0))
+
+                        dst_node = cand_path[-1]
+                        snr_01nm = getattr(dst_node, "snr_01nm", None)
+                        snr_array = snr_01nm if snr_01nm is not None else getattr(
+                            dst_node, "snr", [0.0])
+                        osnr_01nm = getattr(dst_node, "osnr_ase_01nm", None)
+                        osnr_array = osnr_01nm if osnr_01nm is not None else [0.0]
+                        nch = len(snr_array) if hasattr(snr_array, "__len__") else 1
+
+                        p_gsnr = float(min(snr_array))
+                        p_osnr = float(min(osnr_array))
+                        p_cd = float(
+                            dst_node.chromatic_dispersion[-1]) if hasattr(dst_node, "chromatic_dispersion") else 0.0
+                        p_pmd = float(dst_node.pmd[-1]) if hasattr(dst_node, "pmd") else 0.0
+                        p_lat = float(
+                            dst_node.latency[-1]) if hasattr(dst_node, "latency") else 0.0
+                        req_th = s_osnr + sys_margin
+                        p_margin = p_gsnr - req_th
+                        p_feas = (p_gsnr >= req_th) and not getattr(cand_req, "blocking_reason", None)
+                        p_trace = [
+                            f"{el.__class__.__name__}({getattr(el, 'uid', '')})" for el in cand_path
+                        ]
+                        prop_cache[sig] = {
+                            "format": s_fmt,
+                            "bit_rate": s_br,
+                            "baud_rate": s_baud,
+                            "roll_off": s_roff,
+                            "min_osnr": s_osnr,
+                            "propagated_nch": nch,
+                            "path_gsnr_01nm": p_gsnr,
+                            "path_osnr_01nm": p_osnr,
+                            "path_cd": p_cd,
+                            "path_pmd": p_pmd,
+                            "path_latency": p_lat,
+                            "required_threshold": req_th,
+                            "path_margin": p_margin,
+                            "path_is_feasible": p_feas,
+                            "path_elements_count": len(cand_path),
+                            "path_sequence": p_trace,
+                        }
+
+                cached_prop = prop_cache[sig]
+                if cached_prop is None:
                     if primary_result is None:
                         required_gsnr = round(
                             float(cand_mode.get("OSNR", 0.0)) + float(sys_margin), 2)
@@ -430,37 +495,20 @@ def quality_of_transmission(
                         )
                     break
 
-                selected_format = cand_mode_info.get("format", "unknown")
-                selected_bitrate = float(cand_mode_info.get("bit_rate", bit_rate))
-                selected_baud_rate = float(cand_mode_info.get(
-                    "baud_rate", si_default.baud_rate))
-                selected_roll_off = float(cand_mode_info.get(
-                    "roll_off", si_default.roll_off))
-                selected_min_osnr = float(cand_mode_info.get("OSNR", 11.0))
-
-                dst_node = cand_path[-1]
-                snr_01nm = getattr(dst_node, "snr_01nm", None)
-                snr_array = snr_01nm if snr_01nm is not None else getattr(
-                    dst_node, "snr", [0.0])
-                osnr_01nm = getattr(dst_node, "osnr_ase_01nm", None)
-                osnr_array = osnr_01nm if osnr_01nm is not None else [0.0]
-                propagated_nch = len(snr_array) if hasattr(
-                    snr_array, "__len__") else 1
-
-                path_gsnr_01nm = float(min(snr_array))
-                path_osnr_01nm = float(min(osnr_array))
-                path_cd = float(
-                    dst_node.chromatic_dispersion[-1]) if hasattr(dst_node, "chromatic_dispersion") else 0.0
-                path_pmd = float(dst_node.pmd[-1]) if hasattr(dst_node, "pmd") else 0.0
-                path_latency = float(
-                    dst_node.latency[-1]) if hasattr(dst_node, "latency") else 0.0
-
-                required_threshold = selected_min_osnr + sys_margin
-                path_margin = path_gsnr_01nm - required_threshold
-                path_is_feasible = (path_gsnr_01nm >= required_threshold) and not getattr(
-                    cand_req, "blocking_reason", None)
-                path_trace = [
-                    f"{el.__class__.__name__}({getattr(el, 'uid', '')})" for el in cand_path]
+                selected_format = cached_prop["format"]
+                selected_bitrate = cached_prop["bit_rate"]
+                selected_baud_rate = cached_prop["baud_rate"]
+                selected_roll_off = cached_prop["roll_off"]
+                selected_min_osnr = cached_prop["min_osnr"]
+                propagated_nch = cached_prop["propagated_nch"]
+                path_gsnr_01nm = cached_prop["path_gsnr_01nm"]
+                path_osnr_01nm = cached_prop["path_osnr_01nm"]
+                path_cd = cached_prop["path_cd"]
+                path_pmd = cached_prop["path_pmd"]
+                path_latency = cached_prop["path_latency"]
+                required_threshold = cached_prop["required_threshold"]
+                path_margin = cached_prop["path_margin"]
+                path_is_feasible = cached_prop["path_is_feasible"]
 
                 paths_qot.append({
                     "path_index": alloc["path_index"],
@@ -475,8 +523,8 @@ def quality_of_transmission(
                     "chromatic_dispersion_ps_per_nm": round(path_cd, 2),
                     "pmd_ps": round(path_pmd, 2),
                     "latency_ms": round(path_latency, 3),
-                    "path_elements_count": len(cand_path),
-                    "path_sequence": path_trace,
+                    "path_elements_count": cached_prop["path_elements_count"],
+                    "path_sequence": cached_prop["path_sequence"],
                 })
 
                 logger.info(

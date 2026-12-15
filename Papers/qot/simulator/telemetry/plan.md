@@ -17,13 +17,72 @@ The document details how live telemetry data will be fetched from the topology.
 
 We are going to collect:
 
-1. How much spectral capacity is consumed at this moment, which in other word is the live network load
-2. Number of lightpaths are provisioned, teared down and failed/blocked
-3. Number of links that full
+1. Modern ZR and ZR+ transceivers have higher bitrate capacities using reduced number of Frequency Slot Units (FSUs).
+2. For example a Nokia QSFP-DD-400ZR+ transceiver requires 3, 6, and 6 FSUs for 100G, 200G and 400G transmissions.
+3. This indicates that, with higher bandwidth we can use advanced modulation formats, such as: 8, 16, 32 and 64 QAM.
+4. But they are not feasible for transmissions like 100G because of less wider channels. If the channels bandwidth is lower, having too many constellation point in within that width creates noises and corrupts data.
+5. In this research we are going to investigate two theories:
+    - what happens when we provision exact bandwidth channels for requested bitrates  with required FSUs. For example: 100 -> 3, 200 -> 6, and 400 -> 6.
+    - on the other hand what happens if we provision 100->3, and for both 200, 400->6?
+    - what happens if we keep some channels active (big pipes with highest bitrate) even if they are not transmitting for future requests?
+6. We are going to take notes of path blocking probabilities, average execution time of a fixed erlang load, total power consumed, and memory consumption for caching (in other test cases).
 
-## Data
+## Topology Design
 
-We are going to collect several data. Before knowing the calculations, let us check [simulation-plan](../sim_orchestrator/plan.md) to understand how the simulation is happening. Then we have to understand the main logic of the algorithm, which is specified in [algorithm-plan](../plan.md).
+The topology will contain ROADMs only. Why? In this simulation we are focusing on spectrum efficiency and execution time of the decision phases. The path blocking is expected only in terms of spectrum unavailability not physical lackings. So we are going to assume that we have enough number of transponders/transceivers available. But QoT requires a specific model for GSNR calculation. This is why in the simulation parameters we will hard code a fixed model of terminal device.
+
+1. How many nodes we are going to have?
+
+    We are keeping the number of nodes we have right now in [sql-data](../sql/02_data.sql). But we are going to remove the transceivers (where the type says `transceiver`). So, there will be no `pos-X`.
+2. What about endpoints?
+
+    Since we are removing the transceivers, we have to remove the endpoints related to them. Only the endpoints with `device_id` belonging to `optical-roadm` will remain.
+
+3. Links?
+
+    Goes same. Remove the links that has transceiver device ids.
+
+## Initialization
+
+When the application is launched (built with docker hub and @main.py#46 executes):
+
+### Graph, graph-cache and link_hash_map
+
+1. creates the networkX graph
+2. caches the graph
+3. a hash-map preferably using python's `dict` which stores items in this format: {(src, dst), bitmap}. Where (src,dst) is a tuple of string and the bitmap is a python integer that expands from 0~383 (because each link has 384 FSUs @12.5GHz width). The hash-map will be called `link_hash_map`. This hash-map will be accessible from any phase during the simulation. This means the `link_hash_map` is global.
+4. Once the hash-map is generated a log must be put to show how much time it took to generate the map and how much space it took (in terms of bytes).
+
+### Global simulation parameters
+
+We are avoiding some parameters storing in the database because for all cases the values will be same. But these parameters are frequently used in several phases during the simulation. In my opinion the base way to keep them available globally is to create a small `key:value` python dict (hash-map) called `simulation_parameter_hash_map`. In that hash map the items will be:
+
+## Algorithms
+
+The algorithm will be explained for 3 different cases. The first case is:
+
+### Base Case
+
+In this case we will take the most straight forward approach. The simulation will start with a command:
+
+```bash
+nohup python sim_orchestrator/simulator.py > /dev/null 2>&1 &
+```
+
+1. The simulator will randomly generate (src, dst, and bitrate) based on the configuration specified in @parameters.py.
+2. It will run for the specific transient phase and then we will start the counting the parameters.
+
+#### Algorithm
+
+The simulator picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
+
+Consider this is the first request after the simulation starts:
+
+1. It checks the (src, dst) nodes in @parameters.py#36 `busy_nodes`. If both them are present in the list, we consider this request for preservation. But at this stage we have no cache built yet. So we will proceed.
+2. The request then goes to @routes.py#171 and in @routes.py#193 we start the path computation.
+3. Following the path computation we reach @helpers.py#635 where we have to perform QoT now. To perform the QoT we need the `transceiver` model, but we have removed them from the database and decided to use it manually from the @parameters.py#4. At this point check `@parameters.py#4` where it is specified how can we retrieve the `transceiver` model. We are assuming all the transceivers are same in this topology.
+4. The QoT evaluation workflow right now is correct and no changes required, except some changes because we modified the workflow. We have to check what is broken and then fix them.
+5. Once the QoT is done we know the following information: starting index, FSUs, bandwidth, central frequently and number of transceivers required for this provision. These results are present in @helpers.py#635.
 
 ### Calculations
 

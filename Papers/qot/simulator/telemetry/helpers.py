@@ -40,37 +40,6 @@ def get_network_capacity() -> Dict[str, Any]:
     }
 
 
-def get_physical_resources() -> Dict[str, Any]:
-    terminal_types = [t.lower() for t in enums.terminal_types]
-    full_bitmap = (1 << enums.slots) - 1
-    with db.get_db_cursor() as cur:
-        cur.execute(
-            """
-            SELECT
-                COUNT(*) AS total_transceivers,
-                COUNT(*) FILTER (WHERE l.bitmap < %s) AS used_transceivers
-            FROM links l
-            WHERE EXISTS (
-                SELECT 1
-                FROM device_endpoints e
-                JOIN devices d ON e.device_id = d.uuid
-                WHERE (e.uuid = l.src_uuid OR e.uuid = l.dst_uuid)
-                  AND LOWER(d.type) = ANY(%s)
-            );
-            """,
-            (full_bitmap, terminal_types),
-        )
-        row = cur.fetchone() or {}
-
-    total_transceivers = int(row.get("total_transceivers") or 0)
-    used_transceivers = int(row.get("used_transceivers") or 0)
-    return {
-        "total_transceivers": total_transceivers,
-        "used_transceivers": used_transceivers,
-        "available_transceivers": total_transceivers - used_transceivers,
-    }
-
-
 def get_media_channel_stats() -> Dict[str, Any]:
     with db.get_db_cursor() as cur:
         cur.execute(
@@ -94,8 +63,7 @@ def get_media_channel_stats() -> Dict[str, Any]:
 
 def _get_node_path_free_slots(
     node_path: List[str],
-    end_cache: Optional[Dict[Tuple[str, str], List[Dict[str, Any]]]] = None,
-    mid_cache: Optional[Dict[Tuple[str, str], int]] = None,
+    hop_cache: Optional[Dict[Tuple[str, str], int]] = None,
 ) -> int:
     from app import helpers as app_helpers
 
@@ -103,76 +71,14 @@ def _get_node_path_free_slots(
     if G is None or len(node_path) < 2:
         return 0
 
-    m = len(node_path) - 1
-    for i in range(m):
-        if not G.has_edge(node_path[i], node_path[i + 1]):
-            return 0
-
-    if m == 1:
-        avail = [
-            d
-            for d in G[node_path[0]][node_path[1]].values()
-            if d.get("status") != enums.link_status["full"]
-        ]
-        if not avail:
-            return 0
-        min_l = min(float(d.get("length", 80.0)) for d in avail)
-        return int(
-            max(
-                d.get("slots", enums.slots)
-                for d in avail
-                if float(d.get("length", 80.0)) == min_l
-            )
-        )
-
-    first_key = (node_path[0], node_path[1])
-    if end_cache is not None and first_key in end_cache:
-        first_avail = end_cache[first_key]
-    else:
-        first_avail = [
-            d
-            for d in G[first_key[0]][first_key[1]].values()
-            if d.get("status") != enums.link_status["full"]
-        ][:8]
-        if end_cache is not None:
-            end_cache[first_key] = first_avail
-
-    last_key = (node_path[-2], node_path[-1])
-    if end_cache is not None and last_key in end_cache:
-        last_avail = end_cache[last_key]
-    else:
-        last_avail = [
-            d
-            for d in G[last_key[0]][last_key[1]].values()
-            if d.get("status") != enums.link_status["full"]
-        ][:8]
-        if end_cache is not None:
-            end_cache[last_key] = last_avail
-
-    if not first_avail or not last_avail:
-        return 0
-
-    end_pairs = list(zip(first_avail, last_avail))[:8]
-    best_end = min(
-        end_pairs,
-        key=lambda pair: (
-            float(pair[0].get("length", 80.0)) + float(pair[1].get("length", 80.0)),
-            -min(
-                int(pair[0].get("slots", enums.slots)),
-                int(pair[1].get("slots", enums.slots)),
-            ),
-        ),
-    )
-    b_slots = min(
-        int(best_end[0].get("slots", enums.slots)),
-        int(best_end[1].get("slots", enums.slots)),
-    )
-
-    for i in range(1, m - 1):
+    b_slots = enums.slots
+    for i in range(len(node_path) - 1):
         u, v = node_path[i], node_path[i + 1]
-        mid_key = (u, v) if u <= v else (v, u)
-        if mid_cache is not None and mid_key in mid_cache:
-            mid_slots = mid_cache[mid_key]
+        if not G.has_edge(u, v):
+            return 0
+        hop_key = (u, v) if u <= v else (v, u)
+        if hop_cache is not None and hop_key in hop_cache:
+            hop_slots = hop_cache[hop_key]
         else:
             avail = [
                 d
@@ -180,35 +86,34 @@ def _get_node_path_free_slots(
                 if d.get("status") != enums.link_status["full"]
             ]
             if not avail:
-                mid_slots = -1
+                hop_slots = 0
             else:
                 min_l = min(float(d.get("length", 80.0)) for d in avail)
-                mid_slots = int(
+                hop_slots = int(
                     max(
                         d.get("slots", enums.slots)
                         for d in avail
                         if float(d.get("length", 80.0)) == min_l
                     )
                 )
-            if mid_cache is not None:
-                mid_cache[mid_key] = mid_slots
-        if mid_slots < 0:
+            if hop_cache is not None:
+                hop_cache[hop_key] = hop_slots
+        if hop_slots == 0:
             return 0
-        if mid_slots < b_slots:
-            b_slots = mid_slots
+        if hop_slots < b_slots:
+            b_slots = hop_slots
 
     return b_slots
 
 
 def get_path_load(
     path: Any,
-    _end_cache: Optional[Dict[Tuple[str, str], List[Dict[str, Any]]]] = None,
-    _mid_cache: Optional[Dict[Tuple[str, str], int]] = None,
+    _hop_cache: Optional[Dict[Tuple[str, str], int]] = None,
 ) -> Dict[str, Any]:
     total_slots = enums.slots
     if isinstance(path, (list, tuple)):
         node_path = list(path)
-        free_slots = _get_node_path_free_slots(node_path, _end_cache, _mid_cache)
+        free_slots = _get_node_path_free_slots(node_path, _hop_cache)
     else:
         node_path = list(path.get("node_path") or [])
         free_slots = int(path.get("bottleneck_slots", total_slots))
@@ -230,9 +135,8 @@ def get_path_load(
 
 
 def get_paths_load(paths: List[Any]) -> List[Dict[str, Any]]:
-    end_cache: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
-    mid_cache: Dict[Tuple[str, str], int] = {}
-    return [get_path_load(p, end_cache, mid_cache) for p in paths if p]
+    hop_cache: Dict[Tuple[str, str], int] = {}
+    return [get_path_load(p, hop_cache) for p in paths if p]
 
 
 def _get_ranked_path_loads() -> List[Dict[str, Any]]:
@@ -257,7 +161,7 @@ def get_top_loaded_paths(limit: int = 20) -> Dict[str, Any]:
 
     loads = _get_ranked_path_loads()
     return {
-        "terminal_nodes": app_helpers.get_terminal_nodes(),
+        "nodes": app_helpers.get_topology_nodes(),
         "total_cached_paths": len(loads),
         "top_loaded_paths": loads[:limit],
     }

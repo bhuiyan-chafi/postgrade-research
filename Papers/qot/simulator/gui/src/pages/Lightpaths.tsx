@@ -282,7 +282,7 @@ export default function Lightpaths() {
               </div>
               <div className="bg-[#f4f6f8] rounded-lg px-3.5 py-2.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  Aggregated TRX
+                  Aggregated Paths
                 </div>
                 <div className="text-sm font-semibold font-mono text-slate-800 mt-0.5">
                   {detail.lightpath.channel_aggregated}
