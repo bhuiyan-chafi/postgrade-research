@@ -417,7 +417,7 @@ def build_tiered_candidate_paths(
     selected_path: Dict[str, Any],
     all_parallel_paths: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    rank_key = lambda p: (
+    def rank_key(p): return (
         p["total_length"],
         -p["bottleneck_slots"],
         p["hops_count"],
@@ -448,7 +448,8 @@ def find_path_slot_block(
     m_slots: int,
     staged_bitmaps: Dict[str, int],
 ) -> Optional[Dict[str, Any]]:
-    final_bitmap = intersect_path_bitmaps(path_dict, staged_bitmaps=staged_bitmaps)
+    final_bitmap = intersect_path_bitmaps(
+        path_dict, staged_bitmaps=staged_bitmaps)
     starting_index = final_bitmap.find("1" * m_slots)
     if starting_index == -1:
         return None
@@ -495,11 +496,13 @@ def _attach_path_qots(
     return attached
 
 
-def compute_path(
+def path_computation_and_qot(
     src: str,
     dst: str,
     bit_rate: float = 0,
 ) -> Dict[str, Any]:
+    # timer start to calculate total time consumed in path computation phase
+    start_time = time.perf_counter()
     G = TOPOLOGY_GRAPH
     if G is None:
         raise ValueError("NetworkX graph is not initialized.")
@@ -543,11 +546,16 @@ def compute_path(
 
     selected_paths: List[Dict[str, Any]] = []
     blocking_reason: Optional[str] = None
+    logger.info("[TIMER] Path Computation Phase: %.3f ms",
+                (time.perf_counter() - start_time) * 1000)
     if selected_path:
+        # not required if one transceiver can provision the requested bitrate
+        # built for every request but not always used, still keeping it because the time consumption is negligible
         tiered_candidates = build_tiered_candidate_paths(
             selected_path=selected_path,
             all_parallel_paths=all_parallel_paths,
         )
+        qot_start = time.perf_counter()
         qot_result = quality_of_transmission(
             selected_path=selected_path,
             tiered_candidates=tiered_candidates,
@@ -555,6 +563,8 @@ def compute_path(
             slot_stager=stage_path_slot_block,
             bit_rate=bit_rate,
         )
+        logger.info("[TIMER] QoT Phase: %.3f ms",
+                    (time.perf_counter() - qot_start) * 1000)
         resolved_primary = qot_result.pop("_resolved_paths", None)
         selected_path["qot"] = qot_result
 

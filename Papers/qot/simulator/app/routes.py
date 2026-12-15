@@ -185,7 +185,7 @@ def api_provision():
 
         bitrate = float(bitrate_gbps) * 1e9
         logger.info(f"Simulating for {src}->{dst} with {bitrate_gbps}Gbps")
-        path_result = helpers.compute_path(
+        path_result = helpers.path_computation_and_qot(
             src=src,
             dst=dst,
             bit_rate=bitrate,
@@ -226,7 +226,8 @@ def api_provision():
             "status": sim_status,
             "blocking_reason": blocking_reason,
             "channel_uuid": (
-                sa_result.get("channel_uuid") if sim_status == "SUCCESS" and sa_result else failed_uuid
+                sa_result.get(
+                    "channel_uuid") if sim_status == "SUCCESS" and sa_result else failed_uuid
             ),
             "demand": {
                 "source": src,

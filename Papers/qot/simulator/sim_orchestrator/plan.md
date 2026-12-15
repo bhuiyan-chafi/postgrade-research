@@ -42,9 +42,11 @@ When the application is launched (built with docker hub and @main.py#46 executes
 3. a hash-map preferably using python's `dict` which stores items in this format: {(src, dst), bitmap}. Where (src,dst) is a tuple of string and the bitmap is a python integer that expands from 0~383 (because each link has 384 FSUs @12.5GHz width). The hash-map will be called `link_hash_map`. This hash-map will be accessible from any phase during the simulation. This means the `link_hash_map` is global.
 4. Once the hash-map is generated a log must be put to show how much time it took to generate the map and how much space it took (in terms of bytes).
 
-### Global simulation parameters
+### QoT cache
 
-We are avoiding some parameters storing in the database because for all cases the values will be same. But these parameters are frequently used in several phases during the simulation. In my opinion the base way to keep them available globally is to create a small `key:value` python dict (hash-map) called `simulation_parameter_hash_map`. In that hash map the items will be:
+The problem was discovered after [simulation-planner](./plan.md#algorithm-simulation) phase. QoT phase was consuming `>206ms` which is significant. Then I ran the test for the second time and noticed the consumption reduced to `<100ms`. The reason is, after the first request we are caching [equipment-details](../eqpt_config.json). This reduces number of file read/write, then the device types are also cached for frequent access (but its negligible).
+
+But most of the time were consumed by `Rebuilding & redesigning the GNPy network every call`, `Full deepcopy of equipment config per request and per mode`. To solve this, we are caching (`_DESIGNED_NETWORK_CACHE`, `_EQUIPMENT_CACHE`) them so that the next identical request can access the results in $\mathcal{O(1)}$ time.
 
 ## Algorithms
 

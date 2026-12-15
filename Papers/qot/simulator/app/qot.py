@@ -1,6 +1,6 @@
 import logging
 import math
-from copy import deepcopy
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
@@ -24,11 +24,16 @@ logging.getLogger("gnpy.topology.request").setLevel(logging.WARNING)
 
 DEVICE_TYPE_CACHE: Dict[str, Tuple[str, str]] = {}
 _EQUIPMENT_CACHE: Optional[Dict[str, Any]] = None
+_DESIGNED_NETWORK_CACHE: Dict[
+    Tuple[str, Tuple[Tuple[str, ...], Tuple[float, ...]]],
+    Tuple[Any, str, str],
+] = {}
 
 
 def reset_device_type_cache() -> None:
     global _EQUIPMENT_CACHE
     DEVICE_TYPE_CACHE.clear()
+    _DESIGNED_NETWORK_CACHE.clear()
     _EQUIPMENT_CACHE = None
 
 
@@ -41,7 +46,7 @@ def _load_equipment(eqpt_path: Path) -> Dict[str, Any]:
     global _EQUIPMENT_CACHE
     if _EQUIPMENT_CACHE is None:
         _EQUIPMENT_CACHE = load_equipments_and_configs(eqpt_path, [], [])
-    return deepcopy(_EQUIPMENT_CACHE)
+    return _EQUIPMENT_CACHE
 
 
 def calculate_mode_spacing(
@@ -187,10 +192,15 @@ def _build_designed_gnpy_network(
     power_watts: float,
     tx_power_watts: float,
 ) -> Tuple[Any, str, str]:
+    cache_key = (trx_type, _route_distance_key(path_dict))
+    cached = _DESIGNED_NETWORK_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
     gnpy_topology, src_trx_uid, dst_trx_uid = translate_path_to_gnpy_topology(
         path_dict, trx_type
     )
-    network = network_from_json(deepcopy(gnpy_topology), sim_equipment)
+    network = network_from_json(gnpy_topology, sim_equipment)
     add_missing_elements_in_network(network, sim_equipment)
 
     ref_nb_channel = max(
@@ -220,7 +230,9 @@ def _build_designed_gnpy_network(
         set_connector_losses=True,
         verbose=False,
     )
-    return network, src_trx_uid, dst_trx_uid
+    result = (network, src_trx_uid, dst_trx_uid)
+    _DESIGNED_NETWORK_CACHE[cache_key] = result
+    return result
 
 
 def _route_distance_key(
@@ -254,7 +266,6 @@ def _evaluate_single_path_gnpy(
     destination: str,
     bit_rate: float,
     sim_equipment: Dict[str, Any],
-    cand_equipment: Dict[str, Any],
     trx_type: str,
     cand_mode: Dict[str, Any],
     cand_spacing: float,
@@ -285,7 +296,8 @@ def _evaluate_single_path_gnpy(
     )
 
     tx_power_mode = cand_mode.get("tx_channel_power_max_dbm")
-    carrier_tx_power = dbm2watt(float(tx_power_mode)) if tx_power_mode is not None else power_watts
+    carrier_tx_power = dbm2watt(
+        float(tx_power_mode)) if tx_power_mode is not None else power_watts
     carrier_penalties = cand_mode.get("penalties") or {}
     equalization_offset = float(cand_mode.get("equalization_offset_db", 0.0))
     rx_p_min = cand_mode.get("rx_channel_power_min_dbm")
@@ -337,7 +349,7 @@ def _evaluate_single_path_gnpy(
     cand_req = PathRequest(**srv_params)
     cast(Any, cand_req).initial_spectrum = initial_spectrum
     path = compute_constrained_path(path_network, cand_req)
-    si_out = propagate(path, cand_req, cand_equipment) if path else None
+    si_out = propagate(path, cand_req, sim_equipment) if path else None
 
     if not path or si_out is None or len(si_out.frequency) == 0:
         required_gsnr = round(
@@ -359,7 +371,8 @@ def _evaluate_single_path_gnpy(
 
     dst_node = path[-1]
     snr_01nm = getattr(dst_node, "snr_01nm", None)
-    snr_array = snr_01nm if snr_01nm is not None else getattr(dst_node, "snr", [0.0])
+    snr_array = snr_01nm if snr_01nm is not None else getattr(
+        dst_node, "snr", [0.0])
     osnr_01nm = getattr(dst_node, "osnr_ase_01nm", None)
     osnr_array = osnr_01nm if osnr_01nm is not None else [0.0]
     propagated_nch = len(snr_array) if hasattr(snr_array, "__len__") else 1
@@ -373,7 +386,8 @@ def _evaluate_single_path_gnpy(
     path_pmd = float(pmd_arr[ch_idx]) if pmd_arr is not None else 0.0
     path_latency = float(lat_arr[ch_idx]) if lat_arr is not None else 0.0
     total_penalty = getattr(dst_node, "total_penalty", None)
-    ch_penalty = float(total_penalty[ch_idx]) if total_penalty is not None and hasattr(total_penalty, "__len__") else 0.0
+    ch_penalty = float(total_penalty[ch_idx]) if total_penalty is not None and hasattr(
+        total_penalty, "__len__") else 0.0
     required_threshold = cand_min_osnr + sys_margin
     path_margin = path_gsnr_01nm - (required_threshold + ch_penalty)
     path_is_feasible = (
@@ -464,7 +478,6 @@ def quality_of_transmission(
             key=lambda m: (-float(m.get("bit_rate", 0)),
                            float(m.get("baud_rate", 0)), float(m.get("OSNR", 0))),
         )
-        sim_equipment["Transceiver"][trx_type].mode = active_modes
 
         # Reference parameters from eqpt_config.json -> "SI" block
         si_default = sim_equipment["SI"]["default"]
@@ -504,11 +517,9 @@ def quality_of_transmission(
                 else 1
             )
 
-            cand_equipment = deepcopy(sim_equipment)
-            cand_equipment["Transceiver"][trx_type].mode = [cand_mode]
-
             staged_bitmaps: Dict[str, int] = {}
-            failed_qot_routes: set[Tuple[Tuple[str, ...], Tuple[float, ...]]] = set()
+            failed_qot_routes: set[Tuple[Tuple[str, ...],
+                                         Tuple[float, ...]]] = set()
             paths_qot: List[Dict[str, Any]] = []
             resolved_paths: List[Dict[str, Any]] = []
             last_mode_meta: Optional[Dict[str, Any]] = None
@@ -520,7 +531,8 @@ def quality_of_transmission(
                     for cand_path in tiered_candidates:
                         if _route_distance_key(cand_path) in failed_qot_routes:
                             continue
-                        cand_alloc = slot_finder(cand_path, cand_m_slots, staged_bitmaps)
+                        cand_alloc = slot_finder(
+                            cand_path, cand_m_slots, staged_bitmaps)
                         if cand_alloc is not None:
                             break
 
@@ -539,6 +551,7 @@ def quality_of_transmission(
                         )
                         break
 
+                    eval_start = time.perf_counter()
                     eval_res = _evaluate_single_path_gnpy(
                         alloc=cand_alloc,
                         path_index=path_idx,
@@ -547,7 +560,6 @@ def quality_of_transmission(
                         destination=destination,
                         bit_rate=bit_rate,
                         sim_equipment=sim_equipment,
-                        cand_equipment=cand_equipment,
                         trx_type=trx_type,
                         cand_mode=cand_mode,
                         cand_spacing=cand_spacing,
@@ -564,8 +576,14 @@ def quality_of_transmission(
                         tx_power_watts=tx_power_watts,
                         sys_margin=sys_margin,
                     )
+                    logger.info("[TIMER] Single Path GNPy [%s %d/%d]: %.3f ms",
+                                cand_format,
+                                path_idx,
+                                cand_required_transceivers,
+                                (time.perf_counter() - eval_start) * 1000)
                     if eval_res is None:
-                        failed_qot_routes.add(_route_distance_key(cand_alloc["path"]))
+                        failed_qot_routes.add(
+                            _route_distance_key(cand_alloc["path"]))
                         if path_idx == 1:
                             skipped_for_path += 1
                             break
@@ -578,7 +596,8 @@ def quality_of_transmission(
                             paths_qot.append(pq)
                             resolved_paths.append(cand_alloc["path"])
                             break
-                        failed_qot_routes.add(_route_distance_key(cand_alloc["path"]))
+                        failed_qot_routes.add(
+                            _route_distance_key(cand_alloc["path"]))
                         continue
 
                     slot_stager(
@@ -599,7 +618,8 @@ def quality_of_transmission(
                 len(paths_qot) == cand_required_transceivers
                 and all(pr["is_feasible"] for pr in paths_qot)
             )
-            primary_failed = len(paths_qot) == 1 and not paths_qot[0]["is_feasible"]
+            primary_failed = len(
+                paths_qot) == 1 and not paths_qot[0]["is_feasible"]
             if not (all_allocated_feasible or primary_failed) or last_mode_meta is None:
                 continue
 
