@@ -51,13 +51,14 @@ def main() -> None:
             write_erlang_result(output_path, stats)
             log_cache_stats(erlang)
             logger.info(
-                "Erlang %s: provisioned=%d, failed=%d, blocking_prob=%.4f, ci=%s, time=%.2fs",
+                "Erlang %s: provisioned=%d, failed=%d, blocking_prob=%.4f, ci=%s, time=%.2fs, avg=%.3fms",
                 erlang,
                 stats["provisioned"],
                 stats["failed"],
                 stats["blocking_probability"],
                 stats["relative_ci"],
                 stats["execution_time_sec"],
+                stats["avg_execution_time_ms"],
             )
             if idx < len(parameters.erlangs) - 1:
                 reset_topology()

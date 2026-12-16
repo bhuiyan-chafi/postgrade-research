@@ -120,8 +120,78 @@ nohup python sim_orchestrator/simulator.py --output=my_run.txt > /dev/null 2>&1 
    - once the transient phase is complete put a result like: total_requests=5000, successful_requests= 4900, blocked_requests_path=50, blocked_requests_spectrum=50
 3. after the transient period ends we start counting the blockings: path, spectrum
 4. the erlang is defined, arrival rate is computed, ci and z is given and holding time is specified (but its markovian).
-5. each erlang will run until we meet the CI threshold, an intermediate result will be displayed after each 1000 requests.
+5. each erlang will run until we meet the CI threshold, an intermediate result will be displayed after each 1000 requests.****
 
 ```text
 [10000/100000] successful_requests=4945, blocked_requests_path=5000, blocked_requests_spectrum=55
 ```
+
+#### Results Review
+
+The simulation was run with the following parameters:
+
+```python
+bit_rates = [100, 200, 400]
+bit_rate_percentage = {
+    "100": 20,
+    "200": 20,
+    "400": 60
+}
+# the simulator script will set this load across and then start simulation
+transient_phase_duration = 120  # seconds
+initial_holding_time = 60  # seconds
+ci_threshold = 0.2  # 20% relative CI threshold
+z = 1.96       # 95% confidence level
+# because we have 2x parallel links
+erlangs = [1500, 1300, 1100, 900, 700, 500]
+```
+
+But I didn't like the results. The results are the following:
+
+```json
+{
+    "1500":"0.3",
+    "1300":"0.2",
+    "1100":"0.2",
+    "500":"0.05",
+}
+```
+
+Debugging the cause I have two things in mind,
+
+1. Since I am choosing shortest path hops plus 1 additional, am I choosing paths that has more links but short distance?
+
+    > A path can have 100km distance but 3 hops where we have acquire slots in 3 fibers. But another path with 2 hops may have 120km distance but has 1 less link. This can save spectrum in that fiber which can help other requests.
+
+    This is was noticed in my previous ICTON paper. Shortest path was performing better than shortest path plus 1, where they should perform same or shortest path+1 should perform better. When I debugged the issue, I found that networkX was performing depth first search and the paths with more hops were appearing on top of the list. Where I had to sort the paths based on hops and it improved the blocking probability. I know here in this approach we are sorting based on two things, bottleneck slots and distance. But! distance can also introduce more hops. So, we have to verify if this reason exists in here.
+
+    > Yes! the cause is true. We are choosing paths with more hops but over short distance. If we change logic we might improve spectrum but more paths will be blocked because of infeasibility.
+
+2. From the debug I found that most of the 400G requests are failing and falling back to 200G. This is causing 2x more spectrum consumption. With this following test and results:
+
+    ```bash
+    python tests/test.py --src=london --dst=milan --bitrate=400
+    
+    Selected Path[17]: london -> paris -> geneva -> milan, distance: 1324.0km, hops: 3, slots:384
+
+    Mode [400G-E-ZR+] Path[1/1]: starting_index=0, starting_freq=191.3000 THz, central_freq=191.3375 THz, GSNR=20.51 dB, Required=24.40 dB, feasible=False
+    ```
+
+    > The request is failing for a shortage of 3.89dB!
+
+    Let's check if we have defined something wrong in the [equipment-details](../eqpt_config.json).
+
+    - the required `OSNR` in equipment details for our transceiver is mentioned `22.4dB` and we get `+2dB` from the `SI` index. This is the safety margin.
+    - also the parameters we are using to design the network in GNPy has the current status in [gnpy-parameters](../app/enums.py):
+
+        ```python
+        span_target_length = 60
+        fiber_loss_coef = 0.2
+        default_edfa_variety = "std_low_gain"
+        ```
+
+    What if we have defined some parameters in such a way that is causing bad GSNR and asking for more than required? The study revealed some bugs in the code and wrong operational mode specification in equipment details. The bug was:
+
+    - we are fixing span length to 60km instead of calculating total spans based on 60km length. This introduces extra distances between two nodes. $465 + 541 + 318 = 1,324$ km becomes $8×60 + 10×60 + 6×60 = 1,440$ km ($+116$ km of extra fiber).
+    - second bug was using same launch power for different operational mode. Right now all of them are using 0.0dB which starves the 400G mode while we can keep PCH mode but enable `equalization_offset_db` so that we can use per mode launch power.
+    - the third issue with the amplifiers are automatically solved along point 1

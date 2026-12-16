@@ -605,6 +605,7 @@
           "roll_off": 0.125,
           "tx_osnr": 40,
           "min_spacing": 37.5e9,
+          "equalization_offset_db": 0.0,
           "cost": 1
         },
         {
@@ -615,16 +616,18 @@
           "roll_off": 0.0625,
           "tx_osnr": 40,
           "min_spacing": 75e9,
+          "equalization_offset_db": 2.77,
           "cost": 1.5
         },
         {
-          "format": "400G-E-ZR+",
-          "baud_rate": 60.1e9,
-          "OSNR": 22.4,
+          "format": "400G-E-65",
+          "baud_rate": 64.6e9,
+          "OSNR": 20.6,
           "bit_rate": 400e9,
           "roll_off": 0.125,
           "tx_osnr": 40,
           "min_spacing": 75e9,
+          "equalization_offset_db": 3.05,
           "cost": 2.5
         }
       ]

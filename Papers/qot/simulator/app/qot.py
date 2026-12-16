@@ -256,7 +256,8 @@ def translate_path_to_gnpy_topology(
             connections.append({"from_node": u, "to_node": v})
             continue
 
-        n_spans = max(1, math.ceil(length/span_target_length))
+        n_spans = max(1, math.ceil(length / span_target_length))
+        span_length = length / n_spans
 
         current_node = u
         for s_idx in range(1, n_spans + 1):
@@ -267,7 +268,7 @@ def translate_path_to_gnpy_topology(
                 "type_variety": default_fiber_variety,
                 "params": {
                     "type_variety": default_fiber_variety,
-                    "length": span_target_length,
+                    "length": span_length,
                     "loss_coef": fiber_loss_coef,
                     "length_units": "km"
                 },
@@ -497,8 +498,8 @@ def _evaluate_single_path_gnpy(
             cd_arr = getattr(dst_node, "chromatic_dispersion", None)
             pmd_arr = getattr(dst_node, "pmd", None)
             lat_arr = getattr(dst_node, "latency", None)
-            total_penalty = getattr(dst_node, "total_penalty", None)
-            has_pen = total_penalty is not None and hasattr(total_penalty, "__len__")
+            raw_penalty = getattr(dst_node, "total_penalty", None)
+            pen_arr = raw_penalty if hasattr(raw_penalty, "__len__") else None
             freqs = [float(f) for f in si_out.frequency]
             cached_entry = {
                 "freqs": freqs,
@@ -509,7 +510,7 @@ def _evaluate_single_path_gnpy(
                         float(cd_arr[i]) if cd_arr is not None else 0.0,
                         float(pmd_arr[i]) if pmd_arr is not None else 0.0,
                         float(lat_arr[i]) if lat_arr is not None else 0.0,
-                        float(total_penalty[i]) if has_pen else 0.0,
+                        float(pen_arr[i]) if pen_arr is not None else 0.0,
                     )
                     for i in range(len(freqs))
                 ],

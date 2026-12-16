@@ -276,7 +276,7 @@ Total $GSNR_{calculated}$ is calculated step by step:
             Under our 4.8 THz `CCP` baseline, we get $GSNR = 24.15~dB$ (margin $+0.15~dB$). If we switch to true ROADM-level `C-PSD` (`equalization_offset_db = +4.77 dB` or `target_psd_out_mWperGHz = 3.125e-4 mW/GHz`), GNPy yields $GSNR = \mathbf{26.97~dB}$ (a margin of $\mathbf{+2.97~dB}$), a much healthier buffer against aging and temperature fluctuations:
 
             | Metric (4.8 THz, 42 ch) | CCP | C-PSD | Change |
-            |---|---|---|---|
+            | --- | --- | --- | --- |
             | `raw_osnr_ase` (96 GHz, worst ch) | $15.67~dB$ ($k=39$) | $20.46~dB$ ($k=29$) | $+4.79~dB$ ($+4.77~dB$ power $+ 0.02~dB$ lower $f$) |
             | `raw_osnr_nli` (96 GHz, worst ch) | $33.34~dB$ ($k=39$) | $23.52~dB$ ($k=29$) | $\approx -9.54~dB$ ($P_{NLI}\propto P^3 \Rightarrow SNR_{NLI}\propto P^{-2}$) |
             | Tx + 2×ROADM floor | $35.88~dB$ | $35.88~dB$ | fixed penalty floor |

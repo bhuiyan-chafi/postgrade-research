@@ -210,7 +210,10 @@ def run_erlang_simulation(
         if steady_requests >= min_steady_requests and rel_ci is not None and rel_ci <= ci_threshold:
             break
 
-    elapsed_sec = round(time.perf_counter() - start_wall, 3)
+    elapsed_raw = time.perf_counter() - start_wall
+    elapsed_sec = round(elapsed_raw, 3)
+    total_requests = transient_requests + steady_requests
+    avg_exec_ms = round((elapsed_raw * 1000.0) / total_requests, 3) if total_requests > 0 else 0.0
     blocking_prob = round(failed / steady_requests, 6) if steady_requests > 0 else 0.0
 
     return {
@@ -224,6 +227,7 @@ def run_erlang_simulation(
         "blocking_probability": blocking_prob,
         "relative_ci": round(rel_ci, 6) if rel_ci is not None else None,
         "execution_time_sec": elapsed_sec,
+        "avg_execution_time_ms": avg_exec_ms,
     }
 
 
@@ -255,6 +259,7 @@ def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
         "blocking_probability": stats["blocking_probability"],
         "relative_ci": stats["relative_ci"],
         "execution_time_sec": stats["execution_time_sec"],
+        "avg_execution_time_ms": stats["avg_execution_time_ms"],
     }
     with open(output_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, indent=4) + "\n\n")
