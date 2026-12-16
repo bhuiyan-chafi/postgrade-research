@@ -84,6 +84,10 @@ def refresh_app_graph_cache() -> Dict[str, Any]:
     return payload
 
 
+def log_cache_stats(erlang: Any) -> Dict[str, Any]:
+    return _api.post_json("/api/cache/stats", {"erlang": erlang})
+
+
 def reset_topology() -> None:
     from app import db, enums
 

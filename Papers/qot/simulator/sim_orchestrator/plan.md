@@ -46,7 +46,7 @@ When the application is launched (built with docker hub and @main.py#46 executes
 
 The problem was discovered after [simulation-planner](./plan.md#algorithm-simulation) phase. QoT phase was consuming `>206ms` which is significant. Then I ran the test for the second time and noticed the consumption reduced to `<100ms`. The reason is, after the first request we are caching [equipment-details](../eqpt_config.json). This reduces number of file read/write, then the device types are also cached for frequent access (but its negligible).
 
-But most of the time were consumed by `Rebuilding & redesigning the GNPy network every call`, `Full deepcopy of equipment config per request and per mode`. To solve this, we are caching (`_DESIGNED_NETWORK_CACHE`, `_EQUIPMENT_CACHE`) them so that the next identical request can access the results in $\mathcal{O(1)}$ time.
+But most of the time were consumed by `Rebuilding & redesigning the GNPy network every call`, `Full deepcopy of equipment config per request and per mode`. To solve this, we are caching (`_DESIGNED_NETWORK_CACHE`, `_EQUIPMENT_CACHE`) them so that the next identical request can access the results in $\mathcal{O(1)}$ time. We also built the `_QOT_COMB_CACHE`, which creates two different combs for `32Gbaud` and `60.5Gbaud`. Since every request creates a comb based on its baud-rate, the same comb is generated multiple times. In our simulation we only have two different baud-rates and creating a cache on top of that reduced the `QoT`execution time to ~2ms or even less.
 
 ## Algorithms
 

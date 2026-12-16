@@ -1,8 +1,11 @@
 import logging
 import math
+import sys
 import time
+import types
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+import numpy as np
 
 from gnpy.core.info import Carrier
 from gnpy.core.utils import dbm2watt
@@ -28,13 +31,115 @@ _DESIGNED_NETWORK_CACHE: Dict[
     Tuple[str, Tuple[Tuple[str, ...], Tuple[float, ...]]],
     Tuple[Any, str, str],
 ] = {}
+_QOT_COMB_CACHE: Dict[
+    Tuple[str, Tuple[Tuple[str, ...], Tuple[float, ...]], str, int],
+    Optional[Dict[str, Any]],
+] = {}
+_DEVICE_TYPE_CACHE_BUILD_MS: float = 0.0
+_DESIGNED_NETWORK_CACHE_BUILD_MS: float = 0.0
+_QOT_COMB_CACHE_BUILD_MS: float = 0.0
+
+_SKIP_SIZE_TYPES = (
+    type,
+    types.ModuleType,
+    types.FunctionType,
+    types.MethodType,
+    types.BuiltinFunctionType,
+    types.BuiltinMethodType,
+    types.WrapperDescriptorType,
+    types.MethodDescriptorType,
+)
+_LEAF_SIZE_TYPES = (str, bytes, bytearray, int, float, bool, type(None))
+
+
+def deep_size_bytes(obj: Any) -> int:
+    seen: set[int] = set()
+    slots_cache: Dict[type, Tuple[str, ...]] = {}
+    stack: List[Any] = [obj]
+    total = 0
+    while stack:
+        cur = stack.pop()
+        oid = id(cur)
+        if oid in seen:
+            continue
+        seen.add(oid)
+        if isinstance(cur, _SKIP_SIZE_TYPES):
+            continue
+        try:
+            total += sys.getsizeof(cur)
+        except TypeError:
+            continue
+        if isinstance(cur, _LEAF_SIZE_TYPES) or isinstance(cur, (np.ndarray, np.generic)):
+            continue
+        if isinstance(cur, dict):
+            for k, v in cur.items():
+                stack.append(k)
+                stack.append(v)
+        elif isinstance(cur, (list, tuple, set, frozenset)):
+            stack.extend(cur)
+        else:
+            d = getattr(cur, "__dict__", None)
+            if isinstance(d, dict):
+                stack.append(d)
+            cls = type(cur)
+            slot_names = slots_cache.get(cls)
+            if slot_names is None:
+                names: List[str] = []
+                for base in cls.__mro__:
+                    slots = base.__dict__.get("__slots__")
+                    if not slots:
+                        continue
+                    if isinstance(slots, str):
+                        slots = (slots,)
+                    for s in slots:
+                        if s not in ("__dict__", "__weakref__"):
+                            names.append(s)
+                slot_names = tuple(names)
+                slots_cache[cls] = slot_names
+            for s in slot_names:
+                try:
+                    stack.append(getattr(cur, s))
+                except AttributeError:
+                    pass
+    return total
+
+
+def log_lazy_cache_stats(erlang: Optional[Any] = None) -> Dict[str, Dict[str, Any]]:
+    prefix = f"[Erlang={erlang}] " if erlang is not None else ""
+    caches = (
+        ("DEVICE_TYPE_CACHE", DEVICE_TYPE_CACHE, _DEVICE_TYPE_CACHE_BUILD_MS),
+        ("_DESIGNED_NETWORK_CACHE", _DESIGNED_NETWORK_CACHE, _DESIGNED_NETWORK_CACHE_BUILD_MS),
+        ("_QOT_COMB_CACHE", _QOT_COMB_CACHE, _QOT_COMB_CACHE_BUILD_MS),
+    )
+    summary: Dict[str, Dict[str, Any]] = {}
+    for name, cache_obj, build_ms in caches:
+        size_bytes = deep_size_bytes(cache_obj)
+        entries = len(cache_obj)
+        logger.info(
+            "%sCache %s: %d entries in %.3f ms (%d bytes)",
+            prefix,
+            name,
+            entries,
+            build_ms,
+            size_bytes,
+        )
+        summary[name] = {
+            "entries": entries,
+            "build_ms": round(build_ms, 3),
+            "bytes": size_bytes,
+        }
+    return summary
 
 
 def reset_device_type_cache() -> None:
-    global _EQUIPMENT_CACHE
+    global _EQUIPMENT_CACHE, _DEVICE_TYPE_CACHE_BUILD_MS, _DESIGNED_NETWORK_CACHE_BUILD_MS, _QOT_COMB_CACHE_BUILD_MS
     DEVICE_TYPE_CACHE.clear()
     _DESIGNED_NETWORK_CACHE.clear()
+    _QOT_COMB_CACHE.clear()
     _EQUIPMENT_CACHE = None
+    _DEVICE_TYPE_CACHE_BUILD_MS = 0.0
+    _DESIGNED_NETWORK_CACHE_BUILD_MS = 0.0
+    _QOT_COMB_CACHE_BUILD_MS = 0.0
 
 
 def _get_terminal_device() -> str:
@@ -45,7 +150,16 @@ def _get_terminal_device() -> str:
 def _load_equipment(eqpt_path: Path) -> Dict[str, Any]:
     global _EQUIPMENT_CACHE
     if _EQUIPMENT_CACHE is None:
+        start_time = time.perf_counter()
         _EQUIPMENT_CACHE = load_equipments_and_configs(eqpt_path, [], [])
+        elapsed_ms = (time.perf_counter() - start_time) * 1000
+        size_bytes = deep_size_bytes(_EQUIPMENT_CACHE)
+        logger.info(
+            "Initiated _EQUIPMENT_CACHE: %d entries in %.3f ms (%d bytes)",
+            len(_EQUIPMENT_CACHE),
+            elapsed_ms,
+            size_bytes,
+        )
     return _EQUIPMENT_CACHE
 
 
@@ -79,8 +193,10 @@ def get_eqpt_config_path() -> Path:
 
 
 def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
+    global _DEVICE_TYPE_CACHE_BUILD_MS
     if device_name in DEVICE_TYPE_CACHE:
         return DEVICE_TYPE_CACHE[device_name]
+    start_time = time.perf_counter()
     with db.get_db_cursor() as cur:
         cur.execute(
             "SELECT type, model FROM devices WHERE name = %s LIMIT 1;", (device_name,))
@@ -92,6 +208,7 @@ def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
     if device_type in multiplexer_types:
         res = ("Roadm", type_variety)
         DEVICE_TYPE_CACHE[device_name] = res
+        _DEVICE_TYPE_CACHE_BUILD_MS += (time.perf_counter() - start_time) * 1000
         return res
     raise ValueError(
         "Device type and variety could not be deteceted, aborting...")
@@ -192,11 +309,13 @@ def _build_designed_gnpy_network(
     power_watts: float,
     tx_power_watts: float,
 ) -> Tuple[Any, str, str]:
+    global _DESIGNED_NETWORK_CACHE_BUILD_MS
     cache_key = (trx_type, _route_distance_key(path_dict))
     cached = _DESIGNED_NETWORK_CACHE.get(cache_key)
     if cached is not None:
         return cached
 
+    start_time = time.perf_counter()
     gnpy_topology, src_trx_uid, dst_trx_uid = translate_path_to_gnpy_topology(
         path_dict, trx_type
     )
@@ -232,6 +351,7 @@ def _build_designed_gnpy_network(
     )
     result = (network, src_trx_uid, dst_trx_uid)
     _DESIGNED_NETWORK_CACHE[cache_key] = result
+    _DESIGNED_NETWORK_CACHE_BUILD_MS += (time.perf_counter() - start_time) * 1000
     return result
 
 
@@ -283,75 +403,127 @@ def _evaluate_single_path_gnpy(
     sys_margin: float,
 ) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
     alloc_path = alloc["path"]
+    starting_index = int(alloc["starting_index"])
     central_freq_hz = float(alloc["central_frequency_hz"])
-    path_network, src_trx_uid, dst_trx_uid = _build_designed_gnpy_network(
-        path_dict=alloc_path,
-        sim_equipment=sim_equipment,
-        trx_type=trx_type,
-        ref_spacing=ref_spacing,
-        si_f_min=si_f_min,
-        si_f_max=si_f_max,
-        power_watts=power_watts,
-        tx_power_watts=tx_power_watts,
+    cand_m_slots = max(1, int(round(cand_spacing / min_slot_granularity)))
+    comb_key = (
+        trx_type,
+        _route_distance_key(alloc_path),
+        cand_format,
+        starting_index % cand_m_slots,
     )
 
-    tx_power_mode = cand_mode.get("tx_channel_power_max_dbm")
-    carrier_tx_power = dbm2watt(
-        float(tx_power_mode)) if tx_power_mode is not None else power_watts
-    carrier_penalties = cand_mode.get("penalties") or {}
-    equalization_offset = float(cand_mode.get("equalization_offset_db", 0.0))
-    rx_p_min = cand_mode.get("rx_channel_power_min_dbm")
-    rx_p_max = cand_mode.get("rx_channel_power_max_dbm")
-
-    comb_freqs = _build_centered_comb(central_freq_hz, cand_spacing)
-    initial_spectrum = {
-        fr: Carrier(
-            delta_pdb=equalization_offset,
-            baud_rate=cand_baud_rate,
-            slot_width=cand_spacing,
-            roll_off=cand_roll_off,
-            tx_osnr=cand_tx_osnr,
-            tx_power=carrier_tx_power,
-            required_osnr_db_01nm=cand_min_osnr,
-            penalties=cast(Any, carrier_penalties),
-            rx_channel_power_min_dbm=cast(Any, rx_p_min),
-            rx_channel_power_max_dbm=cast(Any, rx_p_max),
-            detailed_rx={},
-            label=cand_format,
+    if comb_key in _QOT_COMB_CACHE:
+        cached_entry = _QOT_COMB_CACHE[comb_key]
+    else:
+        global _QOT_COMB_CACHE_BUILD_MS
+        path_network, src_trx_uid, dst_trx_uid = _build_designed_gnpy_network(
+            path_dict=alloc_path,
+            sim_equipment=sim_equipment,
+            trx_type=trx_type,
+            ref_spacing=ref_spacing,
+            si_f_min=si_f_min,
+            si_f_max=si_f_max,
+            power_watts=power_watts,
+            tx_power_watts=tx_power_watts,
         )
-        for fr in comb_freqs
-    }
+        comb_start_time = time.perf_counter()
 
-    srv_params = {
-        "request_id": f"srv_{source}_{destination}_{int(bit_rate / 1e9)}G_p{path_index}",
-        "source": src_trx_uid,
-        "destination": dst_trx_uid,
-        "trx_type": trx_type,
-        "trx_mode": cand_format,
-        "format": cand_format,
-        "nodes_list": [dst_trx_uid],
-        "loose_list": ["STRICT"],
-        "spacing": cand_spacing,
-        "baud_rate": cand_baud_rate,
-        "bit_rate": cand_bit_rate,
-        "path_bandwidth": cand_bit_rate,
-        "roll_off": cand_roll_off,
-        "tx_osnr": cand_tx_osnr,
-        "OSNR": cand_min_osnr,
-        "equalization_offset_db": equalization_offset,
-        "penalties": carrier_penalties,
-        "power": power_watts,
-        "tx_power": carrier_tx_power,
-        "f_min": si_f_min,
-        "f_max": si_f_max,
-        "effective_freq_slot": None,
-    }
-    cand_req = PathRequest(**srv_params)
-    cast(Any, cand_req).initial_spectrum = initial_spectrum
-    path = compute_constrained_path(path_network, cand_req)
-    si_out = propagate(path, cand_req, sim_equipment) if path else None
+        tx_power_mode = cand_mode.get("tx_channel_power_max_dbm")
+        carrier_tx_power = dbm2watt(
+            float(tx_power_mode)) if tx_power_mode is not None else power_watts
+        carrier_penalties = cand_mode.get("penalties") or {}
+        equalization_offset = float(cand_mode.get("equalization_offset_db", 0.0))
+        rx_p_min = cand_mode.get("rx_channel_power_min_dbm")
+        rx_p_max = cand_mode.get("rx_channel_power_max_dbm")
 
-    if not path or si_out is None or len(si_out.frequency) == 0:
+        comb_freqs = _build_centered_comb(central_freq_hz, cand_spacing)
+        initial_spectrum = {
+            fr: Carrier(
+                delta_pdb=equalization_offset,
+                baud_rate=cand_baud_rate,
+                slot_width=cand_spacing,
+                roll_off=cand_roll_off,
+                tx_osnr=cand_tx_osnr,
+                tx_power=carrier_tx_power,
+                required_osnr_db_01nm=cand_min_osnr,
+                penalties=cast(Any, carrier_penalties),
+                rx_channel_power_min_dbm=cast(Any, rx_p_min),
+                rx_channel_power_max_dbm=cast(Any, rx_p_max),
+                detailed_rx={},
+                label=cand_format,
+            )
+            for fr in comb_freqs
+        }
+
+        srv_params = {
+            "request_id": f"srv_{source}_{destination}_{int(bit_rate / 1e9)}G_p{path_index}",
+            "source": src_trx_uid,
+            "destination": dst_trx_uid,
+            "trx_type": trx_type,
+            "trx_mode": cand_format,
+            "format": cand_format,
+            "nodes_list": [dst_trx_uid],
+            "loose_list": ["STRICT"],
+            "spacing": cand_spacing,
+            "baud_rate": cand_baud_rate,
+            "bit_rate": cand_bit_rate,
+            "path_bandwidth": cand_bit_rate,
+            "roll_off": cand_roll_off,
+            "tx_osnr": cand_tx_osnr,
+            "OSNR": cand_min_osnr,
+            "equalization_offset_db": equalization_offset,
+            "penalties": carrier_penalties,
+            "power": power_watts,
+            "tx_power": carrier_tx_power,
+            "f_min": si_f_min,
+            "f_max": si_f_max,
+            "effective_freq_slot": None,
+        }
+        cand_req = PathRequest(**srv_params)
+        cast(Any, cand_req).initial_spectrum = initial_spectrum
+        path = compute_constrained_path(path_network, cand_req)
+        si_out = propagate(path, cand_req, sim_equipment) if path else None
+
+        if not path or si_out is None or len(si_out.frequency) == 0:
+            cached_entry = None
+        else:
+            dst_node = path[-1]
+            snr_01nm = getattr(dst_node, "snr_01nm", None)
+            snr_array = snr_01nm if snr_01nm is not None else getattr(
+                dst_node, "snr", [0.0])
+            osnr_01nm = getattr(dst_node, "osnr_ase_01nm", None)
+            osnr_array = osnr_01nm if osnr_01nm is not None else [0.0]
+            cd_arr = getattr(dst_node, "chromatic_dispersion", None)
+            pmd_arr = getattr(dst_node, "pmd", None)
+            lat_arr = getattr(dst_node, "latency", None)
+            total_penalty = getattr(dst_node, "total_penalty", None)
+            has_pen = total_penalty is not None and hasattr(total_penalty, "__len__")
+            freqs = [float(f) for f in si_out.frequency]
+            cached_entry = {
+                "freqs": freqs,
+                "channels": [
+                    (
+                        float(snr_array[i]) if i < len(snr_array) else float(snr_array[0]),
+                        float(osnr_array[i]) if i < len(osnr_array) else float(osnr_array[0]),
+                        float(cd_arr[i]) if cd_arr is not None else 0.0,
+                        float(pmd_arr[i]) if pmd_arr is not None else 0.0,
+                        float(lat_arr[i]) if lat_arr is not None else 0.0,
+                        float(total_penalty[i]) if has_pen else 0.0,
+                    )
+                    for i in range(len(freqs))
+                ],
+                "propagated_nch": len(snr_array) if hasattr(snr_array, "__len__") else 1,
+                "path_elements_count": len(path),
+                "path_sequence": [
+                    f"{el.__class__.__name__}({getattr(el, 'uid', '')})" for el in path
+                ],
+                "blocked": bool(getattr(cand_req, "blocking_reason", None)),
+            }
+        _QOT_COMB_CACHE[comb_key] = cached_entry
+        _QOT_COMB_CACHE_BUILD_MS += (time.perf_counter() - comb_start_time) * 1000
+
+    if cached_entry is None:
         required_gsnr = round(
             float(cand_mode.get("OSNR", 0.0)) + float(sys_margin), 2)
         logger.info(
@@ -364,42 +536,29 @@ def _evaluate_single_path_gnpy(
         )
         return None
 
+    freqs = cached_entry["freqs"]
     ch_idx = min(
-        range(len(si_out.frequency)),
-        key=lambda i: abs(float(si_out.frequency[i]) - central_freq_hz),
+        range(len(freqs)),
+        key=lambda i: abs(freqs[i] - central_freq_hz),
     )
-
-    dst_node = path[-1]
-    snr_01nm = getattr(dst_node, "snr_01nm", None)
-    snr_array = snr_01nm if snr_01nm is not None else getattr(
-        dst_node, "snr", [0.0])
-    osnr_01nm = getattr(dst_node, "osnr_ase_01nm", None)
-    osnr_array = osnr_01nm if osnr_01nm is not None else [0.0]
-    propagated_nch = len(snr_array) if hasattr(snr_array, "__len__") else 1
-
-    path_gsnr_01nm = float(snr_array[ch_idx])
-    path_osnr_01nm = float(osnr_array[ch_idx])
-    cd_arr = getattr(dst_node, "chromatic_dispersion", None)
-    pmd_arr = getattr(dst_node, "pmd", None)
-    lat_arr = getattr(dst_node, "latency", None)
-    path_cd = float(cd_arr[ch_idx]) if cd_arr is not None else 0.0
-    path_pmd = float(pmd_arr[ch_idx]) if pmd_arr is not None else 0.0
-    path_latency = float(lat_arr[ch_idx]) if lat_arr is not None else 0.0
-    total_penalty = getattr(dst_node, "total_penalty", None)
-    ch_penalty = float(total_penalty[ch_idx]) if total_penalty is not None and hasattr(
-        total_penalty, "__len__") else 0.0
+    (
+        path_gsnr_01nm,
+        path_osnr_01nm,
+        path_cd,
+        path_pmd,
+        path_latency,
+        ch_penalty,
+    ) = cached_entry["channels"][ch_idx]
+    propagated_nch = cached_entry["propagated_nch"]
     required_threshold = cand_min_osnr + sys_margin
     path_margin = path_gsnr_01nm - (required_threshold + ch_penalty)
     path_is_feasible = (
         not math.isinf(ch_penalty)
         and path_margin >= 0.0
-        and not getattr(cand_req, "blocking_reason", None)
+        and not cached_entry["blocked"]
     )
-    path_trace = [
-        f"{el.__class__.__name__}({getattr(el, 'uid', '')})" for el in path
-    ]
+    path_trace = cached_entry["path_sequence"]
 
-    starting_index = alloc["starting_index"]
     starting_frequency_thz = alloc["starting_frequency_thz"]
     central_frequency_thz = alloc["central_frequency_thz"]
 
@@ -417,8 +576,8 @@ def _evaluate_single_path_gnpy(
         "chromatic_dispersion_ps_per_nm": round(path_cd, 2),
         "pmd_ps": round(path_pmd, 2),
         "latency_ms": round(path_latency, 3),
-        "path_elements_count": len(path),
-        "path_sequence": path_trace,
+        "path_elements_count": cached_entry["path_elements_count"],
+        "path_sequence": list(path_trace),
     }
     mode_meta = {
         "format": cand_format,

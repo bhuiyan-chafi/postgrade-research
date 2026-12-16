@@ -1,6 +1,5 @@
 import logging
 import itertools
-import sys
 import time
 import uuid
 from typing import Dict, List, Optional, Any, Tuple
@@ -14,7 +13,7 @@ from .enums import (
     link_status,
     multiplexer_types,
 )
-from .qot import quality_of_transmission, reset_device_type_cache
+from .qot import deep_size_bytes, quality_of_transmission
 
 logger = logging.getLogger("helpers.py")
 
@@ -26,27 +25,6 @@ link_hash_map: Dict[Tuple[str, str], int] = {}
 def make_link_key(src: str, dst: str) -> Tuple[str, str]:
     """Return canonical undirected endpoint 2-tuple key."""
     return (src, dst) if src <= dst else (dst, src)
-
-
-def _link_hash_map_bytes(data: Dict[Tuple[str, str], int]) -> int:
-    """Compute deep byte size of link_hash_map deduplicated by object id."""
-    seen: set[int] = set()
-    stack: List[Any] = [data]
-    total = 0
-    while stack:
-        obj = stack.pop()
-        oid = id(obj)
-        if oid in seen:
-            continue
-        seen.add(oid)
-        total += sys.getsizeof(obj)
-        if isinstance(obj, dict):
-            for k, v in obj.items():
-                stack.append(k)
-                stack.append(v)
-        elif isinstance(obj, tuple):
-            stack.extend(obj)
-    return total
 
 
 def build_link_hash_map(G: Optional[nx.MultiGraph] = None) -> Dict[Tuple[str, str], int]:
@@ -65,7 +43,7 @@ def build_link_hash_map(G: Optional[nx.MultiGraph] = None) -> Dict[Tuple[str, st
         link_hash_map[key] = int(data["bitmap"])
 
     elapsed_ms = (time.perf_counter() - start_time) * 1000
-    size_bytes = _link_hash_map_bytes(link_hash_map)
+    size_bytes = deep_size_bytes(link_hash_map)
     logger.info(
         "Initiated link_hash_map: %d entries in %.3f ms (%d bytes)",
         len(link_hash_map),
@@ -129,13 +107,19 @@ def create_graph_networkx() -> nx.MultiGraph:
 
     TOPOLOGY_GRAPH = G
     elapsed_ms = (time.perf_counter() - start_time) * 1000
-    logger.info(f"Initiated NetworkX Graph: {G} in ({elapsed_ms:.2f} ms)")
+    size_bytes = deep_size_bytes(TOPOLOGY_GRAPH)
+    logger.info(
+        "Initiated TOPOLOGY_GRAPH: %d nodes, %d edges in %.3f ms (%d bytes)",
+        G.number_of_nodes(),
+        G.number_of_edges(),
+        elapsed_ms,
+        size_bytes,
+    )
     return TOPOLOGY_GRAPH
 
 
 def update_graph_from_db() -> nx.MultiGraph:
     global TOPOLOGY_GRAPH
-    reset_device_type_cache()
     if TOPOLOGY_GRAPH is None:
         graph = create_graph_networkx()
         build_link_hash_map(graph)
@@ -200,6 +184,7 @@ def initialize_topology_paths(
         CACHED_TOPOLOGY_PATHS = []
         return CACHED_TOPOLOGY_PATHS
 
+    start_time = time.perf_counter()
     simple_G = nx.Graph(graph)
     hop_min_len: Dict[Tuple[str, str], float] = {}
     for u, v in simple_G.edges():
@@ -237,6 +222,14 @@ def initialize_topology_paths(
         paths.append(best_path)
 
     CACHED_TOPOLOGY_PATHS = paths
+    elapsed_ms = (time.perf_counter() - start_time) * 1000
+    size_bytes = deep_size_bytes(CACHED_TOPOLOGY_PATHS)
+    logger.info(
+        "Initiated CACHED_TOPOLOGY_PATHS: %d entries in %.3f ms (%d bytes)",
+        len(CACHED_TOPOLOGY_PATHS),
+        elapsed_ms,
+        size_bytes,
+    )
     return CACHED_TOPOLOGY_PATHS
 
 

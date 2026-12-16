@@ -5,6 +5,7 @@ import logging
 import parameters
 from helpers import (
     init_result_file,
+    log_cache_stats,
     reset_topology,
     run_erlang_simulation,
     write_erlang_header,
@@ -48,6 +49,7 @@ def main() -> None:
                 output_path=output_path,
             )
             write_erlang_result(output_path, stats)
+            log_cache_stats(erlang)
             logger.info(
                 "Erlang %s: provisioned=%d, failed=%d, blocking_prob=%.4f, ci=%s, time=%.2fs",
                 erlang,

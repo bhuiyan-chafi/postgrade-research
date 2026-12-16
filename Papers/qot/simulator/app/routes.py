@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, request
 from . import db
 from . import enums
 from . import helpers
+from . import qot
 from telemetry.telemetry import broadcast_telemetry
 from telemetry.telemetry_routes import telemetry_bp
 
@@ -164,6 +165,16 @@ def api_update_graph():
             "nodes": G.number_of_nodes(),
             "edges": G.number_of_edges(),
         })
+    except Exception as err:
+        return jsonify({"status": "FAILED", "error": str(err)}), 500
+
+
+@bp.route("/api/cache/stats", methods=["POST"])
+def api_cache_stats():
+    try:
+        data = request.get_json(silent=True) or {}
+        summary = qot.log_lazy_cache_stats(erlang=data.get("erlang"))
+        return jsonify({"status": "SUCCESS", "caches": summary})
     except Exception as err:
         return jsonify({"status": "FAILED", "error": str(err)}), 500
 
