@@ -609,14 +609,14 @@
           "cost": 1
         },
         {
-          "format": "200G-E-60",
-          "baud_rate": 60.5e9,
-          "OSNR": 14.0,
+          "format": "200G-O-31.5",
+          "baud_rate": 31.6e9,
+          "OSNR": 19.1,
           "bit_rate": 200e9,
-          "roll_off": 0.0625,
+          "roll_off": 0.125,
           "tx_osnr": 40,
-          "min_spacing": 75e9,
-          "equalization_offset_db": 2.77,
+          "min_spacing": 37.5e9,
+          "equalization_offset_db": 0.0,
           "cost": 1.5
         },
         {

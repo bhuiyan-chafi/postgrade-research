@@ -1,0 +1,188 @@
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=1500
+============================================================
+
+total_requests=3087, successful_requests=2295, blocked_requests_path=0, blocked_requests_spectrum=792
+
+[1000] successful_requests=665, blocked_requests_path=0, blocked_requests_spectrum=335, ci=0.0873
+[2000] successful_requests=1320, blocked_requests_path=0, blocked_requests_spectrum=680, ci=0.0611
+{
+    "bitrate": "Dynamic",
+    "load": 1500,
+    "transient_requests": 3087,
+    "steady_requests": 2934,
+    "successful_requests": 1925,
+    "blocked_requests": 1009,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 1009,
+    "blocking_probability": 0.343899,
+    "relative_ci": 0.04998,
+    "execution_time_sec": 431.326,
+    "avg_execution_time_ms": 71.637
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=1300
+============================================================
+
+total_requests=2542, successful_requests=1981, blocked_requests_path=0, blocked_requests_spectrum=561
+
+[1000] successful_requests=678, blocked_requests_path=0, blocked_requests_spectrum=322, ci=0.0899
+[2000] successful_requests=1414, blocked_requests_path=0, blocked_requests_spectrum=586, ci=0.0681
+[3000] successful_requests=2131, blocked_requests_path=0, blocked_requests_spectrum=869, ci=0.0560
+{
+    "bitrate": "Dynamic",
+    "load": 1300,
+    "transient_requests": 2542,
+    "steady_requests": 3792,
+    "successful_requests": 2698,
+    "blocked_requests": 1094,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 1094,
+    "blocking_probability": 0.288502,
+    "relative_ci": 0.049984,
+    "execution_time_sec": 189.123,
+    "avg_execution_time_ms": 29.858
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=1100
+============================================================
+
+total_requests=2241, successful_requests=1832, blocked_requests_path=0, blocked_requests_spectrum=409
+
+[1000] successful_requests=751, blocked_requests_path=0, blocked_requests_spectrum=249, ci=0.1076
+[2000] successful_requests=1476, blocked_requests_path=0, blocked_requests_spectrum=524, ci=0.0736
+[3000] successful_requests=2203, blocked_requests_path=0, blocked_requests_spectrum=797, ci=0.0595
+[4000] successful_requests=2996, blocked_requests_path=0, blocked_requests_spectrum=1004, ci=0.0535
+{
+    "bitrate": "Dynamic",
+    "load": 1100,
+    "transient_requests": 2241,
+    "steady_requests": 4436,
+    "successful_requests": 3294,
+    "blocked_requests": 1142,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 1142,
+    "blocking_probability": 0.257439,
+    "relative_ci": 0.049979,
+    "execution_time_sec": 156.028,
+    "avg_execution_time_ms": 23.368
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=900
+============================================================
+
+total_requests=1779, successful_requests=1574, blocked_requests_path=0, blocked_requests_spectrum=205
+
+[1000] successful_requests=787, blocked_requests_path=0, blocked_requests_spectrum=213, ci=0.1191
+[2000] successful_requests=1569, blocked_requests_path=0, blocked_requests_spectrum=431, ci=0.0836
+[3000] successful_requests=2417, blocked_requests_path=0, blocked_requests_spectrum=583, ci=0.0729
+[4000] successful_requests=3241, blocked_requests_path=0, blocked_requests_spectrum=759, ci=0.0640
+[5000] successful_requests=4049, blocked_requests_path=0, blocked_requests_spectrum=951, ci=0.0572
+[6000] successful_requests=4831, blocked_requests_path=0, blocked_requests_spectrum=1169, ci=0.0514
+{
+    "bitrate": "Dynamic",
+    "load": 900,
+    "transient_requests": 1779,
+    "steady_requests": 6522,
+    "successful_requests": 5278,
+    "blocked_requests": 1244,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 1244,
+    "blocking_probability": 0.190739,
+    "relative_ci": 0.049991,
+    "execution_time_sec": 166.578,
+    "avg_execution_time_ms": 20.067
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=700
+============================================================
+
+total_requests=1403, successful_requests=1311, blocked_requests_path=0, blocked_requests_spectrum=92
+
+[1000] successful_requests=908, blocked_requests_path=0, blocked_requests_spectrum=92, ci=0.1947
+[2000] successful_requests=1766, blocked_requests_path=0, blocked_requests_spectrum=234, ci=0.1204
+[3000] successful_requests=2646, blocked_requests_path=0, blocked_requests_spectrum=354, ci=0.0978
+[4000] successful_requests=3552, blocked_requests_path=0, blocked_requests_spectrum=448, ci=0.0873
+[5000] successful_requests=4444, blocked_requests_path=0, blocked_requests_spectrum=556, ci=0.0784
+[6000] successful_requests=5309, blocked_requests_path=0, blocked_requests_spectrum=691, ci=0.0701
+[7000] successful_requests=6233, blocked_requests_path=0, blocked_requests_spectrum=767, ci=0.0668
+[8000] successful_requests=7103, blocked_requests_path=0, blocked_requests_spectrum=897, ci=0.0617
+[9000] successful_requests=7963, blocked_requests_path=0, blocked_requests_spectrum=1037, ci=0.0573
+[10000] successful_requests=8851, blocked_requests_path=0, blocked_requests_spectrum=1149, ci=0.0544
+[11000] successful_requests=9712, blocked_requests_path=0, blocked_requests_spectrum=1288, ci=0.0513
+{
+    "bitrate": "Dynamic",
+    "load": 700,
+    "transient_requests": 1403,
+    "steady_requests": 11370,
+    "successful_requests": 10016,
+    "blocked_requests": 1354,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 1354,
+    "blocking_probability": 0.119085,
+    "relative_ci": 0.049994,
+    "execution_time_sec": 245.256,
+    "avg_execution_time_ms": 19.201
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=500
+============================================================
+
+total_requests=988, successful_requests=984, blocked_requests_path=0, blocked_requests_spectrum=4
+
+[1000] successful_requests=978, blocked_requests_path=0, blocked_requests_spectrum=22, ci=0.4133
+[2000] successful_requests=1936, blocked_requests_path=0, blocked_requests_spectrum=64, ci=0.2410
+[3000] successful_requests=2906, blocked_requests_path=0, blocked_requests_spectrum=94, ci=0.1990
+[4000] successful_requests=3857, blocked_requests_path=0, blocked_requests_spectrum=143, ci=0.1609
+[5000] successful_requests=4829, blocked_requests_path=0, blocked_requests_spectrum=171, ci=0.1473
+[6000] successful_requests=5812, blocked_requests_path=0, blocked_requests_spectrum=188, ci=0.1407
+[7000] successful_requests=6789, blocked_requests_path=0, blocked_requests_spectrum=211, ci=0.1329
+[8000] successful_requests=7764, blocked_requests_path=0, blocked_requests_spectrum=236, ci=0.1257
+[9000] successful_requests=8719, blocked_requests_path=0, blocked_requests_spectrum=281, ci=0.1151
+[10000] successful_requests=9683, blocked_requests_path=0, blocked_requests_spectrum=317, ci=0.1083
+[11000] successful_requests=10654, blocked_requests_path=0, blocked_requests_spectrum=346, ci=0.1037
+[12000] successful_requests=11623, blocked_requests_path=0, blocked_requests_spectrum=377, ci=0.0993
+[13000] successful_requests=12571, blocked_requests_path=0, blocked_requests_spectrum=429, ci=0.0931
+[14000] successful_requests=13545, blocked_requests_path=0, blocked_requests_spectrum=455, ci=0.0904
+[15000] successful_requests=14477, blocked_requests_path=0, blocked_requests_spectrum=523, ci=0.0842
+[16000] successful_requests=15432, blocked_requests_path=0, blocked_requests_spectrum=568, ci=0.0808
+[17000] successful_requests=16378, blocked_requests_path=0, blocked_requests_spectrum=622, ci=0.0771
+[18000] successful_requests=17333, blocked_requests_path=0, blocked_requests_spectrum=667, ci=0.0745
+[19000] successful_requests=18275, blocked_requests_path=0, blocked_requests_spectrum=725, ci=0.0714
+[20000] successful_requests=19215, blocked_requests_path=0, blocked_requests_spectrum=785, ci=0.0686
+[21000] successful_requests=20156, blocked_requests_path=0, blocked_requests_spectrum=844, ci=0.0661
+[22000] successful_requests=21098, blocked_requests_path=0, blocked_requests_spectrum=902, ci=0.0639
+[23000] successful_requests=22078, blocked_requests_path=0, blocked_requests_spectrum=922, ci=0.0632
+[24000] successful_requests=23051, blocked_requests_path=0, blocked_requests_spectrum=949, ci=0.0624
+[25000] successful_requests=24021, blocked_requests_path=0, blocked_requests_spectrum=979, ci=0.0614
+[26000] successful_requests=24962, blocked_requests_path=0, blocked_requests_spectrum=1038, ci=0.0596
+[27000] successful_requests=25925, blocked_requests_path=0, blocked_requests_spectrum=1075, ci=0.0586
+[28000] successful_requests=26898, blocked_requests_path=0, blocked_requests_spectrum=1102, ci=0.0579
+[29000] successful_requests=27851, blocked_requests_path=0, blocked_requests_spectrum=1149, ci=0.0567
+[30000] successful_requests=28835, blocked_requests_path=0, blocked_requests_spectrum=1165, ci=0.0563
+[31000] successful_requests=29783, blocked_requests_path=0, blocked_requests_spectrum=1217, ci=0.0551
+[32000] successful_requests=30739, blocked_requests_path=0, blocked_requests_spectrum=1261, ci=0.0541
+[33000] successful_requests=31702, blocked_requests_path=0, blocked_requests_spectrum=1298, ci=0.0533
+[34000] successful_requests=32646, blocked_requests_path=0, blocked_requests_spectrum=1354, ci=0.0522
+[35000] successful_requests=33601, blocked_requests_path=0, blocked_requests_spectrum=1399, ci=0.0513
+[36000] successful_requests=34580, blocked_requests_path=0, blocked_requests_spectrum=1420, ci=0.0510
+{
+    "bitrate": "Dynamic",
+    "load": 500,
+    "transient_requests": 988,
+    "steady_requests": 36795,
+    "successful_requests": 35319,
+    "blocked_requests": 1476,
+    "blocked_due_to_path": 0,
+    "blocked_due_to_spectrum": 1476,
+    "blocking_probability": 0.040114,
+    "relative_ci": 0.049983,
+    "execution_time_sec": 673.052,
+    "avg_execution_time_ms": 17.814
+}
+
