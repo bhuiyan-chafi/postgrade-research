@@ -1,0 +1,28 @@
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=2250
+============================================================
+
+total_requests=4510, successful_requests=3513, blocked_requests_path=1, blocked_requests_spectrum=996
+
+[1000] successful_requests=716, blocked_requests_path=0, blocked_requests_spectrum=284, ci=0.0984
+[2000] successful_requests=1417, blocked_requests_path=0, blocked_requests_spectrum=583, ci=0.0683
+[3000] successful_requests=2132, blocked_requests_path=2, blocked_requests_spectrum=866, ci=0.0561
+{
+    "bitrate": "Dynamic",
+    "load": 2250,
+    "transient_requests": 4510,
+    "steady_requests": 3747,
+    "successful_requests": 2657,
+    "blocked_requests": 1090,
+    "blocked_due_to_path": 2,
+    "blocked_due_to_spectrum": 1088,
+    "blocking_probability": 0.290899,
+    "relative_ci": 0.049992,
+    "execution_time_sec": 1625.073,
+    "avg_execution_time_ms": 196.812
+}
+
+============================================================
+STARTING SIM: BITRATE=Dynamic | ERLANG=1950
+============================================================
+

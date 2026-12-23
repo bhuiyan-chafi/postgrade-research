@@ -46,4 +46,4 @@ initial_holding_time = 60  # seconds
 ci_threshold = 0.05  # 5% relative CI threshold
 z = 1.96       # 95% confidence level
 # because we have 3x parallel links
-erlangs = [750, 1050, 1350, 1650, 1950, 2250]
+erlangs = [2250, 1950, 1650, 1350, 1050, 750]
