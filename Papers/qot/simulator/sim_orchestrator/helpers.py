@@ -125,7 +125,6 @@ def run_erlang_simulation(
     ci_threshold = float(parameters.ci_threshold)
     z = float(parameters.z)
     nodes = list(parameters.nodes)
-    busy_nodes = set(parameters.busy_nodes)
     bit_rates = list(parameters.bit_rates)
     weights = [float(parameters.bit_rate_percentage[str(br)]) for br in bit_rates]
     min_steady_requests = int(getattr(parameters, "min_requests", 1000))
@@ -154,7 +153,6 @@ def run_erlang_simulation(
 
         src, dst = random.sample(nodes, 2)
         bitrate = random.choices(bit_rates, weights=weights, k=1)[0]
-        _is_busy_pair = src in busy_nodes and dst in busy_nodes
 
         res = provision_lightpath(src, dst, bitrate)
 

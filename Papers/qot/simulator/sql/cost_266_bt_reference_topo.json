@@ -1,0 +1,25 @@
+{
+  "nodes": [
+    "Amsterdam", "Athens", "Barcelona", "Belgrade", "Berlin", "Bordeaux",
+    "Brussels", "Budapest", "Copenhagen", "Dublin", "Frankfurt", "Glasgow",
+    "Hamburg", "London", "Lyon", "Madrid", "Milan", "Munich", "Oslo",
+    "Paris", "Prague", "Rome", "Stockholm", "Strasbourg", "Vienna",
+    "Warsaw", "Zagreb", "Zurich"
+  ],
+  "links": [
+    ["Oslo", "Stockholm"], ["Oslo", "Copenhagen"], ["Copenhagen", "Hamburg"],
+    ["Stockholm", "Warsaw"], ["Glasgow", "Dublin"], ["Glasgow", "Amsterdam"],
+    ["Dublin", "London"], ["London", "Amsterdam"], ["London", "Paris"],
+    ["Amsterdam", "Hamburg"], ["Amsterdam", "Brussels"], ["Hamburg", "Berlin"],
+    ["Hamburg", "Frankfurt"], ["Berlin", "Warsaw"], ["Berlin", "Prague"],
+    ["Berlin", "Munich"], ["Brussels", "Frankfurt"], ["Brussels", "Paris"],
+    ["Frankfurt", "Strasbourg"], ["Frankfurt", "Munich"], ["Paris", "Strasbourg"],
+    ["Paris", "Bordeaux"], ["Paris", "Lyon"], ["Bordeaux", "Madrid"],
+    ["Madrid", "Barcelona"], ["Barcelona", "Lyon"], ["Strasbourg", "Zurich"],
+    ["Zurich", "Lyon"], ["Zurich", "Milan"], ["Munich", "Milan"],
+    ["Munich", "Vienna"], ["Prague", "Vienna"], ["Prague", "Budapest"],
+    ["Warsaw", "Budapest"], ["Vienna", "Zagreb"], ["Budapest", "Belgrade"],
+    ["Zagreb", "Belgrade"], ["Zagreb", "Rome"], ["Milan", "Rome"],
+    ["Rome", "Athens"], ["Belgrade", "Athens"]
+  ]
+}

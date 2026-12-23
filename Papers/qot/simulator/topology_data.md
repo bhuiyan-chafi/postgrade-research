@@ -1,65 +1,80 @@
 # About
 
-***The topological information here is outdated. Find the new [version here](./sql/geant_links_and_distances.md).
+This document specifies the **COST 266 Basic Topology (BT)** Pan-European optical reference network used in the simulator.
 
-This document contains NODES (ROADMs and Packet-Optical Switch (POS)) of GEANT topology. However, we didn't consider all the nodes available in the GEANT topology-we kept one node (1 RODAM and 1 POS) per country.
+- Reference connectivity: [sql/cost_266_bt_reference_topo.json](sql/cost_266_bt_reference_topo.json)
+- Database schema: [sql/01_schema.sql](sql/01_schema.sql)
+- Database seed data: [sql/02_data.sql](sql/02_data.sql)
 
-## SQL files
+## Summary
 
-1. the schemas are defined in [schema.sql](/simulator/sql/01_schema.sql)
-2. the data are defined in [data.sql](/simulator/sql/02_data.sql)
+- **Nodes (`devices`):** 28 ROADMs (`optical-roadm`, model `default`)
+- **Link Bundles:** 41 bidirectional city pairs
+- **Parallel Fibers per Bundle:** 3x (`123` `optical-line` links total)
+- **Device Endpoints (`device_endpoints`):** `3 × degree(node)` per ROADM (`246` endpoints total)
+- **Spectrum per Link:** 384 FSUs @ 12.5 GHz in C-band (`47,232` total FSUs across all line links)
 
-## Nodes
+## Links and Distances
 
-|Source|Destination|Distance (in km)
-|---|---|---
-|Amsterdam|Frankfurt|672
-|London|Paris|626
-|Paris|Brussels|524
-|Amsterdam|London|476
-|Frankfurt|Geneva|831
-|Geneva|Paris|788
-|Frankfurt|Prague|668
-|Geneva|Milan|714
-|Milan|Vienna|1080
-|Prague|Vienna|451
-|Poznan|Prague|748
-|Bratislava|Budapest|249
-|Bratislava|Vienna|111
-|Budapest|Zagreb|456
-|Ljubljana|Milan|678
-|Ljubljana|Zagreb|197
-|Belgrade|Sofia|458
-|Belgrade|Zagreb|546
-|Sofia|Thessaloniki|512
-|Bucharest|Sofia|611
+Link lengths follow the standard COST 266 fiber distance definition ($1.5 \times d_{\text{GC}}$ for $d_{\text{GC}} < 1000\text{ km}$, $1500\text{ km}$ for $1000 \le d_{\text{GC}} \le 1200\text{ km}$, and $1.25 \times d_{\text{GC}}$ for $d_{\text{GC}} > 1200\text{ km}$).
 
-## Ports / WSS
+| Source     | Destination | Distance (km) | Parallel Links |
+| ---------- | ----------- | ------------: | -------------: |
+| Oslo       | Stockholm   |           623 |             3x |
+| Oslo       | Copenhagen  |           722 |             3x |
+| Copenhagen | Hamburg     |           437 |             3x |
+| Stockholm  | Warsaw      |          1213 |             3x |
+| Glasgow    | Dublin      |           462 |             3x |
+| Glasgow    | Amsterdam   |          1067 |             3x |
+| Dublin     | London      |           690 |             3x |
+| London     | Amsterdam   |           540 |             3x |
+| London     | Paris       |           514 |             3x |
+| Amsterdam  | Hamburg     |           552 |             3x |
+| Amsterdam  | Brussels    |           259 |             3x |
+| Hamburg    | Berlin      |           381 |             3x |
+| Hamburg    | Frankfurt   |           592 |             3x |
+| Berlin     | Warsaw      |           775 |             3x |
+| Berlin     | Prague      |           420 |             3x |
+| Berlin     | Munich      |           757 |             3x |
+| Brussels   | Frankfurt   |           474 |             3x |
+| Brussels   | Paris       |           393 |             3x |
+| Frankfurt  | Strasbourg  |           271 |             3x |
+| Frankfurt  | Munich      |           456 |             3x |
+| Paris      | Strasbourg  |           600 |             3x |
+| Paris      | Bordeaux    |           747 |             3x |
+| Paris      | Lyon        |           594 |             3x |
+| Bordeaux   | Madrid      |           834 |             3x |
+| Madrid     | Barcelona   |           760 |             3x |
+| Barcelona  | Lyon        |           796 |             3x |
+| Strasbourg | Zurich      |           218 |             3x |
+| Zurich     | Lyon        |           507 |             3x |
+| Zurich     | Milan       |           327 |             3x |
+| Munich     | Milan       |           522 |             3x |
+| Munich     | Vienna      |           534 |             3x |
+| Prague     | Vienna      |           376 |             3x |
+| Prague     | Budapest    |           668 |             3x |
+| Warsaw     | Budapest    |           819 |             3x |
+| Vienna     | Zagreb      |           400 |             3x |
+| Budapest   | Belgrade    |           474 |             3x |
+| Zagreb     | Belgrade    |           551 |             3x |
+| Zagreb     | Rome        |           783 |             3x |
+| Milan      | Rome        |           720 |             3x |
+| Rome       | Athens      |          1500 |             3x |
+| Belgrade   | Athens      |          1209 |             3x |
 
-For the Packet-Optical Switches we will consider 48 pluggable and each ROADM will have two DEGs (which means 2 WSS per DEG). We are not considering the CTPs within the ROADMs.
+## Node Details in `devices` Table
 
-## Links
+1. Topology contains ROADM devices only (transceiver model is configured in `sim_orchestrator/parameters.py`).
+2. ROADMs are named in lowercase after their city name (e.g., `amsterdam`, `berlin`, `zurich`).
+3. Device `type` is `optical-roadm` and `model` is `default`.
 
-From each POS to ROADM (pos-amsterdam -> amsterdam) there will be 48 links (even though they are uni-directional, we consider them bi-directional), and among ROADM-ROADM (amsterdam -> frankfurt) only 2.
+## Node Endpoints in `device_endpoints` Table
 
-## Node details in `devices` table
+1. Each ROADM has `3 × degree(node)` line ports named `egress-1` .. `egress-N` (1 port per attached fiber).
+2. Endpoint `type` is `egress` and `enabled` defaults to `false`.
 
-1. We will name the POSs as "pos-city_name", for example pos-amsterdam.
-2. ROADMs will be named after their city name only, such as "amsterdam".
-3. POS type will be "transceiver"
-4. ROADM type will be "optical-roadm"
-5. In total we will have two devices per city
+## Link Details in `links` Table
 
-## Node endpoints in `device_endpoints` table
-
-1. POS will have 48 egress (line-ports) ports named as egress-1......48 and type as "egress"
-2. ROADMs will have two types of ports. They will have 48 ports in the add-drop side (considering openconfig model) ingress-1.....48 with type "ingress" and egress-1..2 with type "egress" on the multiplex (line or egress) side.
-
-## Link details in `links` table
-
-- uuids as you prefer I don't really
-- names should be in "node-name_endpoint-name:node-name_endpoint_name" for example: pos-amsterdam_egress-1:amsterdam_ingress-1.
-- POS->ROADM link type will be "add-drop", distance will be 0 and "ROADM->ROADM" link type will be "optical-line"
-- bitmap integer value remains "39402006196394479212279040100143613805079739270465446667948293404245721771497210611414266254884915640806627990306815"
-- so all the pos devices will have 48 parallel links connected to their ROADMs and the ROADMs will be connected using 2x links between other ROADM nodes. The details are present in the upper section (##NODES).
-- the distance mentioned in section ##NODES will be used between ROADM nodes only.
+1. Link names follow `<src-node>_<src-endpoint>:<dst-node>_<dst-endpoint>`, e.g., `oslo_egress-1:stockholm_egress-1`.
+2. Each undirected city pair has 3 parallel `optical-line` links with the distance specified in the table above.
+3. Initial `bitmap` value is $2^{384} - 1$ (`39402006196394479212279040100143613805079739270465446667948293404245721771497210611414266254884915640806627990306815`), representing 384 free C-band FSUs.

@@ -25,11 +25,10 @@ def main() -> None:
     args = parser.parse_args()
 
     logger.info(
-        "Simulation Parameters: trx=%s, erlangs=%s, nodes=%d, busy_nodes=%d, bit_rates=%s, bit_rate_percentage=%s, transient=%ss, holding_time=%ss, ci_threshold=%s, z=%s",
+        "Simulation Parameters: trx=%s, erlangs=%s, nodes=%d, bit_rates=%s, bit_rate_percentage=%s, transient=%ss, holding_time=%ss, ci_threshold=%s, z=%s",
         parameters.terminal_device,
         parameters.erlangs,
         len(parameters.nodes),
-        len(parameters.busy_nodes),
         parameters.bit_rates,
         parameters.bit_rate_percentage,
         parameters.transient_phase_duration,
