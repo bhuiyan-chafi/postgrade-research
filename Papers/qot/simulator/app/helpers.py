@@ -524,8 +524,8 @@ def path_computation_and_qot(
     simple_G = nx.Graph(G)
     node_paths = list(nx.all_simple_paths(
         simple_G, source=src, target=dst, cutoff=max_hops))
-    logger.info(
-        f"Total {len(node_paths)} candiate paths found within {max_hops} hops)")
+    # logger.info(
+    #     f"Total {len(node_paths)} candiate paths found within {max_hops} hops)")
 
     all_parallel_paths: List[Dict[str, Any]] = []
     for node_path in node_paths:
@@ -539,8 +539,8 @@ def path_computation_and_qot(
 
     selected_paths: List[Dict[str, Any]] = []
     blocking_reason: Optional[str] = None
-    logger.info("[TIMER] Path Computation Phase: %.3f ms",
-                (time.perf_counter() - start_time) * 1000)
+    # logger.info("[TIMER] Path Computation Phase: %.3f ms",
+    #             (time.perf_counter() - start_time) * 1000)
     if selected_path:
         # not required if one transceiver can provision the requested bitrate
         # built for every request but not always used, still keeping it because the time consumption is negligible
@@ -556,8 +556,8 @@ def path_computation_and_qot(
             slot_stager=stage_path_slot_block,
             bit_rate=bit_rate,
         )
-        logger.info("[TIMER] QoT Phase: %.3f ms",
-                    (time.perf_counter() - qot_start) * 1000)
+        # logger.info("[TIMER] QoT Phase: %.3f ms",
+        #             (time.perf_counter() - qot_start) * 1000)
         resolved_primary = qot_result.pop("_resolved_paths", None)
         selected_path["qot"] = qot_result
 
@@ -637,10 +637,10 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
             staged_bitmaps[link_id] = prev_bm & ~slot_mask
             staged_edges[link_id] = edge_data
 
-        logger.info(
-            f"Path[{idx}] spectrum: starting_index={starting_index}, slots={m_slots}, "
-            f"bandwidth={bandwidth_ghz} GHz, central_frequency={central_freq_thz} THz"
-        )
+        # logger.info(
+        #     f"Path[{idx}] spectrum: starting_index={starting_index}, slots={m_slots}, "
+        #     f"bandwidth={bandwidth_ghz} GHz, central_frequency={central_freq_thz} THz"
+        # )
 
         path_calculated_gsnr = float(
             path_qot.get("final_gsnr_01nm_db", calculated_gsnr)

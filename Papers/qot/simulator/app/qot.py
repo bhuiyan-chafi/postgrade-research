@@ -108,7 +108,8 @@ def log_lazy_cache_stats(erlang: Optional[Any] = None) -> Dict[str, Dict[str, An
     prefix = f"[Erlang={erlang}] " if erlang is not None else ""
     caches = (
         ("DEVICE_TYPE_CACHE", DEVICE_TYPE_CACHE, _DEVICE_TYPE_CACHE_BUILD_MS),
-        ("_DESIGNED_NETWORK_CACHE", _DESIGNED_NETWORK_CACHE, _DESIGNED_NETWORK_CACHE_BUILD_MS),
+        ("_DESIGNED_NETWORK_CACHE", _DESIGNED_NETWORK_CACHE,
+         _DESIGNED_NETWORK_CACHE_BUILD_MS),
         ("_QOT_COMB_CACHE", _QOT_COMB_CACHE, _QOT_COMB_CACHE_BUILD_MS),
     )
     summary: Dict[str, Dict[str, Any]] = {}
@@ -154,12 +155,12 @@ def _load_equipment(eqpt_path: Path) -> Dict[str, Any]:
         _EQUIPMENT_CACHE = load_equipments_and_configs(eqpt_path, [], [])
         elapsed_ms = (time.perf_counter() - start_time) * 1000
         size_bytes = deep_size_bytes(_EQUIPMENT_CACHE)
-        logger.info(
-            "Initiated _EQUIPMENT_CACHE: %d entries in %.3f ms (%d bytes)",
-            len(_EQUIPMENT_CACHE),
-            elapsed_ms,
-            size_bytes,
-        )
+        # logger.info(
+        #     "Initiated _EQUIPMENT_CACHE: %d entries in %.3f ms (%d bytes)",
+        #     len(_EQUIPMENT_CACHE),
+        #     elapsed_ms,
+        #     size_bytes,
+        # )
     return _EQUIPMENT_CACHE
 
 
@@ -208,7 +209,8 @@ def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
     if device_type in multiplexer_types:
         res = ("Roadm", type_variety)
         DEVICE_TYPE_CACHE[device_name] = res
-        _DEVICE_TYPE_CACHE_BUILD_MS += (time.perf_counter() - start_time) * 1000
+        _DEVICE_TYPE_CACHE_BUILD_MS += (time.perf_counter() -
+                                        start_time) * 1000
         return res
     raise ValueError(
         "Device type and variety could not be deteceted, aborting...")
@@ -352,7 +354,8 @@ def _build_designed_gnpy_network(
     )
     result = (network, src_trx_uid, dst_trx_uid)
     _DESIGNED_NETWORK_CACHE[cache_key] = result
-    _DESIGNED_NETWORK_CACHE_BUILD_MS += (time.perf_counter() - start_time) * 1000
+    _DESIGNED_NETWORK_CACHE_BUILD_MS += (
+        time.perf_counter() - start_time) * 1000
     return result
 
 
@@ -434,7 +437,8 @@ def _evaluate_single_path_gnpy(
         carrier_tx_power = dbm2watt(
             float(tx_power_mode)) if tx_power_mode is not None else power_watts
         carrier_penalties = cand_mode.get("penalties") or {}
-        equalization_offset = float(cand_mode.get("equalization_offset_db", 0.0))
+        equalization_offset = float(
+            cand_mode.get("equalization_offset_db", 0.0))
         rx_p_min = cand_mode.get("rx_channel_power_min_dbm")
         rx_p_max = cand_mode.get("rx_channel_power_max_dbm")
 
@@ -505,8 +509,10 @@ def _evaluate_single_path_gnpy(
                 "freqs": freqs,
                 "channels": [
                     (
-                        float(snr_array[i]) if i < len(snr_array) else float(snr_array[0]),
-                        float(osnr_array[i]) if i < len(osnr_array) else float(osnr_array[0]),
+                        float(snr_array[i]) if i < len(
+                            snr_array) else float(snr_array[0]),
+                        float(osnr_array[i]) if i < len(
+                            osnr_array) else float(osnr_array[0]),
                         float(cd_arr[i]) if cd_arr is not None else 0.0,
                         float(pmd_arr[i]) if pmd_arr is not None else 0.0,
                         float(lat_arr[i]) if lat_arr is not None else 0.0,
@@ -522,7 +528,8 @@ def _evaluate_single_path_gnpy(
                 "blocked": bool(getattr(cand_req, "blocking_reason", None)),
             }
         _QOT_COMB_CACHE[comb_key] = cached_entry
-        _QOT_COMB_CACHE_BUILD_MS += (time.perf_counter() - comb_start_time) * 1000
+        _QOT_COMB_CACHE_BUILD_MS += (time.perf_counter() -
+                                     comb_start_time) * 1000
 
     if cached_entry is None:
         required_gsnr = round(
@@ -736,11 +743,11 @@ def quality_of_transmission(
                         tx_power_watts=tx_power_watts,
                         sys_margin=sys_margin,
                     )
-                    logger.info("[TIMER] Single Path GNPy [%s %d/%d]: %.3f ms",
-                                cand_format,
-                                path_idx,
-                                cand_required_transceivers,
-                                (time.perf_counter() - eval_start) * 1000)
+                    # logger.info("[TIMER] Single Path GNPy [%s %d/%d]: %.3f ms",
+                    #             cand_format,
+                    #             path_idx,
+                    #             cand_required_transceivers,
+                    #             (time.perf_counter() - eval_start) * 1000)
                     if eval_res is None:
                         failed_qot_routes.add(
                             _route_distance_key(cand_alloc["path"]))
@@ -895,11 +902,11 @@ def quality_of_transmission(
             result["is_feasible"],
         )
         logger.info(
-            "Results: GSNR=%.2f dB (Req=%.2f dB, Margin=%+.2f dB), OSNR=%.2f dB, Trx=%d | CD=%.1f ps/nm, PMD=%.2f ps, Latency=%.3f ms",
+            "Results: OSNR=%.2f dB, GSNR=%.2f dB (Req=%.2f dB, Margin=%+.2f dB), Trx=%d | CD=%.1f ps/nm, PMD=%.2f ps, Latency=%.3f ms",
+            result["metrics"]["final_osnr_ase_01nm_db"],
             result["metrics"]["final_gsnr_01nm_db"],
             result["selected_mode"]["required_gsnr_threshold_db"],
             result["metrics"]["snr_margin_db"],
-            result["metrics"]["final_osnr_ase_01nm_db"],
             result["metrics"]["required_transceivers"],
             result["metrics"]["chromatic_dispersion_ps_per_nm"],
             result["metrics"]["pmd_ps"],
