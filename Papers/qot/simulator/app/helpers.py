@@ -372,13 +372,8 @@ def _get_path_hop_edges(
     return hop_edges
 
 
-def _get_hop_bitmap(
-    hop: Dict[str, Any],
-    staged_bitmaps: Optional[Dict[str, int]] = None,
-) -> int:
+def _get_hop_bitmap(hop: Dict[str, Any]) -> int:
     link_id = str(hop["uuid"])
-    if staged_bitmaps is not None and link_id in staged_bitmaps:
-        return staged_bitmaps[link_id]
     key = hop.get("link_key") or make_link_key(
         f"{hop['src_device']}:{hop['from_port']}",
         f"{hop['dst_device']}:{hop['to_port']}",
@@ -393,14 +388,11 @@ def _get_hop_bitmap(
     raise ValueError(f"Link '{link_id}' bitmap not found.")
 
 
-def intersect_path_bitmaps(
-    selected_path: Dict[str, Any],
-    staged_bitmaps: Optional[Dict[str, int]] = None,
-) -> str:
+def intersect_path_bitmaps(selected_path: Dict[str, Any]) -> str:
     """Intersect slot bitmaps across all hops of a resolved path."""
     combined_bitmap = (1 << slots) - 1
     for h in selected_path.get("hops", []):
-        combined_bitmap &= _get_hop_bitmap(h, staged_bitmaps=staged_bitmaps)
+        combined_bitmap &= _get_hop_bitmap(h)
         if combined_bitmap == 0:
             break
     return format(combined_bitmap, f"0{slots}b")
@@ -439,10 +431,8 @@ def build_tiered_candidate_paths(
 def find_path_slot_block(
     path_dict: Dict[str, Any],
     m_slots: int,
-    staged_bitmaps: Dict[str, int],
 ) -> Optional[Dict[str, Any]]:
-    final_bitmap = intersect_path_bitmaps(
-        path_dict, staged_bitmaps=staged_bitmaps)
+    final_bitmap = intersect_path_bitmaps(path_dict)
     starting_index = final_bitmap.find("1" * m_slots)
     if starting_index == -1:
         return None
@@ -458,19 +448,6 @@ def find_path_slot_block(
         "starting_frequency_thz": round(starting_freq_hz / 1e12, 4),
         "central_frequency_thz": round(central_freq_hz / 1e12, 4),
     }
-
-
-def stage_path_slot_block(
-    path_dict: Dict[str, Any],
-    starting_index: int,
-    m_slots: int,
-    staged_bitmaps: Dict[str, int],
-) -> None:
-    slot_mask = ((1 << m_slots) - 1) << (slots - (starting_index + m_slots))
-    for h in path_dict.get("hops", []):
-        link_id = str(h["uuid"])
-        prev_bm = _get_hop_bitmap(h, staged_bitmaps=staged_bitmaps)
-        staged_bitmaps[link_id] = prev_bm & ~slot_mask
 
 
 def _attach_path_qots(
@@ -542,8 +519,7 @@ def path_computation_and_qot(
     # logger.info("[TIMER] Path Computation Phase: %.3f ms",
     #             (time.perf_counter() - start_time) * 1000)
     if selected_path:
-        # not required if one transceiver can provision the requested bitrate
-        # built for every request but not always used, still keeping it because the time consumption is negligible
+        # candidate paths ordered: selected path -> parallel fibers -> alternate sh+1 paths
         tiered_candidates = build_tiered_candidate_paths(
             selected_path=selected_path,
             all_parallel_paths=all_parallel_paths,
@@ -553,7 +529,6 @@ def path_computation_and_qot(
             selected_path=selected_path,
             tiered_candidates=tiered_candidates,
             slot_finder=find_path_slot_block,
-            slot_stager=stage_path_slot_block,
             bit_rate=bit_rate,
         )
         # logger.info("[TIMER] QoT Phase: %.3f ms",

@@ -71,29 +71,14 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
 1. The request then goes to @routes.py#171 and in @routes.py#193 we start the path computation.
 2. Following the path computation we reach @helpers.py#635 where we have to perform QoT now. To perform the QoT we need the `transceiver` model, but we have removed them from the database and decided to use it manually from the @parameters.py#4. At this point check `@parameters.py#4` where it is specified how can we retrieve the `transceiver` model. We are assuming all the transceivers are same in this topology.
 3. The QoT evaluation workflow right now is correct and no changes required, except some changes because we modified the workflow. We have to check what is broken and then fix them.
-4. Once the QoT is done we know the following information: starting index, FSUs, bandwidth, central frequently and number of transceivers required for this provision. These results are present in `@helpers.py#546`.
-5. At this point lets imagine a scenario where the QoT result is like this: (london, milan, 400G). It can have several QoT results based on the GSNR calculation and transceiver capabilities. For example:
+4. Once the QoT is done we know the following information: starting index, FSUs, bandwidth, central frequency, and whether the exact requested bitrate is feasible on a single transceiver (`required_transceivers = 1`).
+5. On `main`, QoT evaluates **only** operational modes whose `bit_rate` matches the requested bitrate (`400G -> 400G-E-65`, `200G -> 200G-E-60`, `100G -> 100G-O-31.5`). There is **no** automatic fallback to lower bitrates or multi-transceiver path splitting on `main` *(lower-bitrate multi-path fallback is isolated in the `fallback` git branch for comparison)*.
+6. Candidate paths within `shortest_hops + 1` are checked in tier order (`selected_path` first, then parallel fibers on the same ROADMs, then alternate ROADM paths) for a single contiguous `m_slots` block:
+    - If no candidate path has `m_slots` contiguous aligned FSUs, the request is refused with `blocking_reason = "spectrum"`.
+    - If contiguous spectrum is available (for example `london -> milan` at `400G`) but GNPy propagation fails the GSNR threshold (or no mode matches the requested bitrate), the request is refused immediately with `blocking_reason = "path"`.
+7. ***QoT[not considered in this simulation]***: this is an important point that touches every scenario. We are exposing the workflow here but this is one of the core features.
 
-    - 1x transceiver with 75GHz minimum spacing and 6 FSUs
-    - 2x transceiver with 75GHz minimum spacing and 6 FSUs each. In this case we have to provision two lightpaths. And this includes another path computation or at least spectrum check (because we already have the path computed with bottleneck slots).
-    - 4x transceivers with 37.5GHz and 3 FSUs each, which requires 4 lightpaths
-6. This multipath propagation can be handled in so many ways, isnt it? If we have 1x transceivers then we are good to go, but if we have multiple transceivers then we have the following choices:
-    - same ROADM links
-    - same ROADMs but different links (parallel paths)
-    - different ROADM links
-    - also there could be a combination. For example if we need to provision 4x paths, we can put {4, (3,1), (2,2)} right? So, we have to find an algorithmic approach that can handle such cases dynamically.
-
-    ***Final Approach: `Greedy fill by tier`, we will try same roadm links first, then parallel links then different roadms. The QoT will be then run with different parameters on individual paths. We are also using same operational mode for all the paths, because a lower bitrate operational mode becomes feasible only when higher ones are failed. So, there will be no scenarios where we can mix higher-lower together.***.
-7. ***QoT[not considered in this simulation]***: this is an important point that touches every scenario. We are exposing the workflow here but this is one of the core features. If we see the QoT logs:
-
-    ```bash
-    Mode [200G-ZR+-DP-QPSK-OFEC] Path[1/4]: starting_index=12, starting_freq=191.4500 THz, central_freq=191.4875 THz, GSNR=20.20 dB, Required=16.00 dB, feasible=True
-    Mode [200G-ZR+-DP-QPSK-OFEC] Path[2/4]: starting_index=18, starting_freq=191.5250 THz, central_freq=191.5625 THz, GSNR=20.20 dB, Required=16.00 dB, feasible=True
-    Mode [200G-ZR+-DP-QPSK-OFEC] Path[3/4]: starting_index=24, starting_freq=191.6000 THz, central_freq=191.6375 THz, GSNR=20.20 dB, Required=16.00 dB, feasible=True
-    Mode [200G-ZR+-DP-QPSK-OFEC] Path[4/4]: starting_index=30, starting_freq=191.6750 THz, central_freq=191.7125 THz, GSNR=20.20 dB, Required=16.00 dB, feasible=True
-    ```
-
-    It is clear that the algorithm right now successfully computes the starting frequency and the central frequency. But one thing is missing at this point, the `create_arbitary_spectral_info()` function in GNPy accepts array but it assumes that from `src->dst` we have the same number of channels. For example: to reach from A->D we have 2 intermediate nodes B, C. Since these are ROADMs, they have non-uniform number of channels propagating through their degrees. A->B can have 3 channels, B->C can have 4, C->D can have 10. But GNPy assumes that A->D we have 3, which is uniform. Right now in our test `london->milan` we are propagating same number of channels which puts uniform channels in each fiber. But with actual simulation this will result into non-uniform cases. This should affect each channels `GSNR`, which right now in our logs we can see uniform. According to my knowledge GNPy does not provide this per link channel evaluation, but we have to create a helper function in [qot_engine](../app/qot_engine.py) and implement this. One thing I don't understand is that, why GNPy did't provide this? Is the GSNR variation very low that it doesn't matter at all?
+    The algorithm computes the starting frequency and central frequency for the allocated slot block, and `create_arbitary_spectral_info()` in GNPy assumes a uniform channel count from `src->dst`. For example: to reach from A->D we have 2 intermediate nodes B, C. Since these are ROADMs, they have non-uniform number of channels propagating through their degrees. A->B can have 3 channels, B->C can have 4, C->D can have 10. But GNPy assumes uniform loading end-to-end. According to my knowledge GNPy does not provide this per link channel evaluation, so we would have to create a helper function in [qot_engine](../app/qot_engine.py) to implement it. One thing I don't understand is that, why GNPy didn't provide this? Is the GSNR variation very low that it doesn't matter at all?
 
    ***This will be another study, and in this one we are not going with this.***
 
@@ -101,12 +86,11 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
 
     ***So, what are we adopting for this simulation? [considered in this simulation]***
 
-    - we will provide GNPy our starting index only. Using that starting index GNPy will create the full band comb as per current requests bandwidth, compute the central frequency and perform an end to end GSNR calculation.
-    - Since we are not considering per link affects and reverse affects, multi transceiver connections will also result to the same GSNR calculation and that is fine.
+    - we will provide GNPy our starting index only. Using that starting index GNPy will create the full band comb as per current requests bandwidth, compute the central frequency and perform an end to end GSNR calculation for the single requested lightpath.
 
-    ***What happens if no operational mode is feasible for this transmission***?
-    - we should refuse this connection and consider the blocking as `path` blocking not `spectrum`.
-8. At this point we have the exact information to propagate our channel. We know how many channels we need for our bitrate request, which path we are taking and how many of them. Now its the time to allocate the slots from the path links. Once we acquire the slots, the lightpath request must be stored with its single/multiple child paths in the database. Following that we must update our `link_hash_map`.
+    ***What happens if the requested operational mode is not feasible for this transmission***?
+    - we refuse this connection immediately (no fallback on `main`) and record the blocking as `path` blocking, not `spectrum`.
+8. At this point we have the exact information to propagate our channel on the selected single path. Now it is time to allocate the slots from the path links, store the lightpath in the database, and update our `link_hash_map`.
 
 ##### Power Consumption
 
