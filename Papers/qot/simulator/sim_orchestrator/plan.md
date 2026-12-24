@@ -7,14 +7,15 @@ This document details the simulation plan.
 We are going to collect:
 
 1. Modern ZR and ZR+ transceivers have higher bitrate capacities using reduced number of Frequency Slot Units (FSUs).
-2. For example a Nokia QSFP-DD-400ZR+ transceiver requires 3, 6, and 6 FSUs for 100G, 200G and 400G transmissions.
+2. For example a `FS_Ciena_QDD-ZRP-400G` transceiver requires 3, 3/6, and 6 FSUs for 100G, 200G and 400G transmissions.
 3. This indicates that, with higher bandwidth we can use advanced modulation formats, such as: 8, 16, 32 and 64 QAM.
-4. But they are not feasible for transmissions like 100G because of less wider channels. If the channels bandwidth is lower, having too many constellation point in within that width creates noises and corrupts data.
+4. But they are not feasible for transmissions like 100G because of less bandwidth. If the channels bandwidth is lower, having too many constellation point within that width creates noises and corrupts data.
 5. In this research we are going to investigate two theories:
-    - what happens when we provision exact bandwidth channels for requested bitrates  with required FSUs. For example: 100 -> 3, 200 -> 6, and 400 -> 6.
-    - on the other hand what happens if we provision 100->3, and for both 200, 400->6?
-    - what happens if we keep some channels active (big pipes with highest bitrate) even if they are not transmitting for future requests?
+    - what happens when we provision exact bandwidth channels for requested bitrates  with required FSUs. For example: 100 -> 3, 200 -> 3 (we are not considering the 200G-65GBaud mode), and 400 -> 6.
+    - on the other hand what happens if we provision 100, 200->3, and 400->6? What happens if we keep some channels active (big pipes with highest bitrate) even if they are not transmitting for future requests?
 6. We are going to take notes of path blocking probabilities, average execution time of a fixed erlang load, total power consumed, and memory consumption for caching (in other test cases).
+
+***Maybe other ideas will pop-up during the research***
 
 ## Topology Design
 
@@ -106,6 +107,18 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
     ***What happens if no operational mode is feasible for this transmission***?
     - we should refuse this connection and consider the blocking as `path` blocking not `spectrum`.
 8. At this point we have the exact information to propagate our channel. We know how many channels we need for our bitrate request, which path we are taking and how many of them. Now its the time to allocate the slots from the path links. Once we acquire the slots, the lightpath request must be stored with its single/multiple child paths in the database. Following that we must update our `link_hash_map`.
+
+##### Power Consumption
+
+GNPy not only calculates the E2E GSNR but also consumes the total power consumed for each propagation. Right now these are the calculations we are performing:
+
+```bash
+Results: GSNR=18.68 dB (Req=13.10 dB, Margin=+5.58 dB), OSNR=20.04 dB, Trx=4 | CD=27705.3 ps/nm, PMD=1.63 ps, Latency=8.124 ms
+```
+
+But in `eqpt_config` we also have the launch power stated per operational-mode based on the transceiver. Right now we are working with `FS_Ciena_QDD-ZRP-400G` that is why ``equalization_offset_db` is only available for this model. Based on this and other equipment power consumption, can we calculate the following for a single request:
+
+- E2E power consumption for establishing the lightpath
 
 #### Algorithm [simulation]
 

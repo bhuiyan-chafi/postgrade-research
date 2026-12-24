@@ -514,78 +514,41 @@
     {
       "type_variety": "Nokia_3HE18358AA_400ZR+_ToF",
       "frequency": {
-        "min": 191.3e12,
-        "max": 196.1e12
+        "min": 191.275e12,
+        "max": 196.125e12
       },
       "mode": [
         {
-          "format": "100G-QPSK-30.07Gbaud-Access",
+          "format": "100G-dQPSK-30.07Gbaud-LH-OFEC2",
           "baud_rate": 30.07e9,
           "OSNR": 11.5,
           "bit_rate": 100e9,
           "roll_off": 0.2,
-          "tx_osnr": 34.0,
+          "tx_osnr": 38.0,
           "min_spacing": 37.5e9,
+          "equalization_offset_db": 0.0,
           "cost": 1
-        },
-        {
-          "format": "100G-dQPSK-30.07Gbaud-LH-OFEC2",
-          "baud_rate": 30.07e9,
-          "OSNR": 12.5,
-          "bit_rate": 100e9,
-          "roll_off": 0.2,
-          "tx_osnr": 34.0,
-          "min_spacing": 37.5e9,
-          "cost": 1
-        },
-        {
-          "format": "200G-QPSK-60.14Gbaud-Metro-OFEC1",
-          "baud_rate": 60.14e9,
-          "OSNR": 14.5,
-          "bit_rate": 200e9,
-          "roll_off": 0.2,
-          "tx_osnr": 34.0,
-          "min_spacing": 87.5e9,
-          "cost": 1.5
         },
         {
           "format": "200G-QPSK-60.14Gbaud-LH-OFEC2",
           "baud_rate": 60.14e9,
-          "OSNR": 14.5,
+          "OSNR": 14.8,
           "bit_rate": 200e9,
           "roll_off": 0.2,
-          "tx_osnr": 34.0,
+          "tx_osnr": 38.0,
           "min_spacing": 75e9,
+          "equalization_offset_db": 3.01,
           "cost": 1.5
-        },
-        {
-          "format": "300G-8QAM-60.14Gbaud-Metro-OFEC1",
-          "baud_rate": 60.14e9,
-          "OSNR": 18.5,
-          "bit_rate": 300e9,
-          "roll_off": 0.2,
-          "tx_osnr": 34.0,
-          "min_spacing": 87.5e9,
-          "cost": 2
-        },
-        {
-          "format": "400G-16QAM-60.14Gbaud-Metro-OFEC1",
-          "baud_rate": 60.14e9,
-          "OSNR": 21.5,
-          "bit_rate": 400e9,
-          "roll_off": 0.2,
-          "tx_osnr": 34.0,
-          "min_spacing": 87.5e9,
-          "cost": 2.5
         },
         {
           "format": "400G-16QAM-60.14Gbaud-LH-OFEC2",
           "baud_rate": 60.14e9,
-          "OSNR": 21.5,
+          "OSNR": 23.0,
           "bit_rate": 400e9,
           "roll_off": 0.2,
-          "tx_osnr": 34.0,
+          "tx_osnr": 38.0,
           "min_spacing": 75e9,
+          "equalization_offset_db": 3.01,
           "cost": 2.5
         }
       ]
@@ -609,14 +572,14 @@
           "cost": 1
         },
         {
-          "format": "200G-O-31.5",
-          "baud_rate": 31.6e9,
-          "OSNR": 19.1,
+          "format": "200G-E-60",
+          "baud_rate": 60.5e9,
+          "OSNR": 14.0,
           "bit_rate": 200e9,
-          "roll_off": 0.125,
+          "roll_off": 0.0625,
           "tx_osnr": 40,
-          "min_spacing": 37.5e9,
-          "equalization_offset_db": 0.0,
+          "min_spacing": 75e9,
+          "equalization_offset_db": 2.77,
           "cost": 1.5
         },
         {
