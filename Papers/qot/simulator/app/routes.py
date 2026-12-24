@@ -195,7 +195,7 @@ def api_provision():
             return jsonify({"status": "FAILED", "error": "Invalid src, dst, or bitrate."}), 400
 
         bitrate = float(bitrate_gbps) * 1e9
-        logger.info(f"Simulating for {src}->{dst} with {bitrate_gbps}Gbps")
+        logger.info(f"==> Simulating for {src}->{dst} with {bitrate_gbps}Gbps")
         path_result = helpers.path_computation_and_qot(
             src=src,
             dst=dst,
@@ -206,11 +206,16 @@ def api_provision():
         if not selected_paths:
             blocking_reason = path_result.get("blocking_reason") or "path"
             failed_uuid = db.record_failed_lightpath(src, dst, bitrate_gbps)
+            err_msg = (
+                f"No contiguous spectrum slots available between '{src}' and '{dst}'."
+                if blocking_reason == "spectrum"
+                else f"No available path found between '{src}' and '{dst}'."
+            )
             return jsonify({
                 "status": "FAILED",
                 "blocking_reason": blocking_reason,
                 "channel_uuid": failed_uuid,
-                "error": f"No available path found between '{src}' and '{dst}'."
+                "error": err_msg,
             })
 
         qot_data = selected_paths[0].get("qot", {})

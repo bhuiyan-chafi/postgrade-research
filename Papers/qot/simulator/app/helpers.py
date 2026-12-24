@@ -1,19 +1,17 @@
 import logging
 import itertools
-import time
 import uuid
 from typing import Dict, List, Optional, Any, Tuple
 import networkx as nx
 
 from . import db
 from .enums import (
-    f_min,
     min_slot_granularity,
     slots,
     link_status,
     multiplexer_types,
 )
-from .qot import deep_size_bytes, quality_of_transmission
+from .qot import deep_size_bytes, probe_qot_on_node_candidates, quality_of_transmission
 
 logger = logging.getLogger("helpers.py")
 
@@ -33,7 +31,6 @@ def build_link_hash_map(G: Optional[nx.MultiGraph] = None) -> Dict[Tuple[str, st
     if graph is None:
         raise ValueError("NetworkX graph is not initialized.")
 
-    start_time = time.perf_counter()
     link_hash_map.clear()
     for _, _, _, data in graph.edges(keys=True, data=True):
         key = make_link_key(
@@ -42,12 +39,10 @@ def build_link_hash_map(G: Optional[nx.MultiGraph] = None) -> Dict[Tuple[str, st
         )
         link_hash_map[key] = int(data["bitmap"])
 
-    elapsed_ms = (time.perf_counter() - start_time) * 1000
     size_bytes = deep_size_bytes(link_hash_map)
     logger.info(
-        "Initiated link_hash_map: %d entries in %.3f ms (%d bytes)",
+        "Initiated link_hash_map: %d entries (%d bytes)",
         len(link_hash_map),
-        elapsed_ms,
         size_bytes,
     )
     return link_hash_map
@@ -65,7 +60,6 @@ def create_graph_networkx() -> nx.MultiGraph:
     global TOPOLOGY_GRAPH
     devices = db.get_devices()
     links = db.get_links()
-    start_time = time.perf_counter()
     G = nx.MultiGraph()
     for d in devices:
         G.add_node(
@@ -106,13 +100,11 @@ def create_graph_networkx() -> nx.MultiGraph:
         )
 
     TOPOLOGY_GRAPH = G
-    elapsed_ms = (time.perf_counter() - start_time) * 1000
     size_bytes = deep_size_bytes(TOPOLOGY_GRAPH)
     logger.info(
-        "Initiated TOPOLOGY_GRAPH: %d nodes, %d edges in %.3f ms (%d bytes)",
+        "Initiated TOPOLOGY_GRAPH: %d nodes, %d edges (%d bytes)",
         G.number_of_nodes(),
         G.number_of_edges(),
-        elapsed_ms,
         size_bytes,
     )
     return TOPOLOGY_GRAPH
@@ -184,7 +176,6 @@ def initialize_topology_paths(
         CACHED_TOPOLOGY_PATHS = []
         return CACHED_TOPOLOGY_PATHS
 
-    start_time = time.perf_counter()
     simple_G = nx.Graph(graph)
     hop_min_len: Dict[Tuple[str, str], float] = {}
     for u, v in simple_G.edges():
@@ -222,12 +213,10 @@ def initialize_topology_paths(
         paths.append(best_path)
 
     CACHED_TOPOLOGY_PATHS = paths
-    elapsed_ms = (time.perf_counter() - start_time) * 1000
     size_bytes = deep_size_bytes(CACHED_TOPOLOGY_PATHS)
     logger.info(
-        "Initiated CACHED_TOPOLOGY_PATHS: %d entries in %.3f ms (%d bytes)",
+        "Initiated CACHED_TOPOLOGY_PATHS: %d entries (%d bytes)",
         len(CACHED_TOPOLOGY_PATHS),
-        elapsed_ms,
         size_bytes,
     )
     return CACHED_TOPOLOGY_PATHS
@@ -254,28 +243,29 @@ def print_graph() -> None:
         )
 
 
-def expand_node_path_to_parallel_paths(node_path: List[str], start_id: int = 1) -> List[Dict[str, Any]]:
-
+def expand_node_to_parallel_for_spectrum_check(
+    node_path: List[str],
+    required_slots: int,
+    path_id: int = 1,
+) -> Optional[Dict[str, Any]]:
     G = TOPOLOGY_GRAPH
     if G is None:
-        raise ValueError(f"NetworkX graph is not initialized.")
-    # Collect parallel link options for each hop
-    hops_link_options: List[List[Dict[str, Any]]] = []
+        raise ValueError("NetworkX graph is not initialized.")
+    if required_slots <= 0 or required_slots > slots or len(node_path) < 2:
+        return None
+
+    # Build bitmap matrix B (C columns, R_c rows in column c) and Equation (1) column-wise OR
+    matrix_cols: List[List[Dict[str, Any]]] = []
+    col_or_bitmaps: List[int] = []
 
     for i in range(len(node_path) - 1):
         u = node_path[i]
         v = node_path[i + 1]
-
         if not G.has_edge(u, v):
             raise ValueError(f"Links not found between nodes: {u}->{v}")
 
-        parallel_edges = G[u][v]
-        hop_links: List[Dict[str, Any]] = []
-
-        for edge_key, data in parallel_edges.items():
-            if data.get("status") == link_status["full"]:
-                continue
-            # align port directionality with traversal direction (u -> v)
+        col_rows: List[Dict[str, Any]] = []
+        for _, data in G[u][v].items():
             if data.get("src_device") == u:
                 from_port = data["src_port"]
                 to_port = data["dst_port"]
@@ -283,7 +273,7 @@ def expand_node_path_to_parallel_paths(node_path: List[str], start_id: int = 1) 
                 from_port = data["dst_port"]
                 to_port = data["src_port"]
 
-            link_info = {
+            hop_info = {
                 "uuid": data["uuid"],
                 "name": data["name"],
                 "type": data["type"],
@@ -298,55 +288,219 @@ def expand_node_path_to_parallel_paths(node_path: List[str], start_id: int = 1) 
                 "slots": data.get("slots", slots),
                 "status": data.get("status", link_status["free"]),
             }
-            hop_links.append(link_info)
+            bm = _get_hop_bitmap(hop_info)
+            col_rows.append({
+                "hop": hop_info,
+                "bitmap": bm,
+                "bm_str": format(bm, f"0{slots}b"),
+            })
 
-        hops_link_options.append(hop_links)
+        if not col_rows:
+            return None
 
-    if any(not hl for hl in hops_link_options):
-        return []
+        col_rows.sort(key=lambda r: r["hop"]["length"])
 
-    all_combinations = list(itertools.product(*hops_link_options))
+        # Equation (1): H_c = OR_{r=1..R_c} B_{r,c}
+        h_c = col_rows[0]["bitmap"]
+        for row in col_rows[1:]:
+            h_c |= row["bitmap"]
 
-    parallel_paths: List[Dict[str, Any]] = []
+        matrix_cols.append(col_rows)
+        col_or_bitmaps.append(h_c)
 
-    for idx, combo in enumerate(all_combinations, start=start_id):
-        bottleneck_slots = min(link["slots"] for link in combo)
-        total_length = sum(link.get("length", 0.0) for link in combo)
-        parallel_paths.append({
-            "path_id": idx,
-            "node_path": node_path,
-            "hops_count": len(combo),
-            "total_length": round(total_length, 2),
-            "hops": list(combo),
-            "bottleneck_slots": bottleneck_slots,
-        })
-    # logs the parallel paths
-    # for p in parallel_paths:
-    #     hop_str = ", ".join(
-    #         f"{h['src_device']}:{h['from_port']}->{h['dst_device']}:{h['to_port']}"
-    #         for h in p["hops"]
-    #     )
-    #     logger.info(
-    #         f"Parallel Path[{p['path_id']}]: [{hop_str}], distance: {p['total_length']}km, slots: {p['bottleneck_slots']}"
-    #     )
+    # Equation (2): P = AND_{c=1..C} H_c
+    end_to_end_bm = col_or_bitmaps[0]
+    for h_c in col_or_bitmaps[1:]:
+        end_to_end_bm &= h_c
 
-    return parallel_paths
+    p_str = format(end_to_end_bm, f"0{slots}b")
+    h_strs = [format(h_c, f"0{slots}b") for h_c in col_or_bitmaps]
 
-
-def select_least_bottleneck_path(parallel_paths: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    if not parallel_paths:
-        return None
-
-    # selection logic: minimum distance, then maximum available slots, then minimum hops
-    final_path = min(
-        parallel_paths,
-        key=lambda p: (p["total_length"], -p["bottleneck_slots"],
-                       p["hops_count"], p["path_id"])
-    )
+    num_cols = len(matrix_cols)
+    or_ops = sum(len(col_rows) - 1 for col_rows in matrix_cols)
+    and_ops = num_cols - 1
+    total_reduce_ops = or_ops + and_ops
 
     logger.info(
-        f"Selected Path[{final_path['path_id']}]: {' -> '.join(final_path['node_path'])}, distance: {final_path['total_length']}km, hops: {final_path['hops_count']}, slots:{final_path['bottleneck_slots']}")
-    return final_path
+        "Fibers Check in %s (Hops=%d, k=%d)",
+        " -> ".join(node_path),
+        num_cols,
+        required_slots,
+    )
+    for c_idx, (col_rows, h_c_str) in enumerate(
+        zip(matrix_cols, h_strs), start=1
+    ):
+        # u_c = node_path[c_idx - 1]
+        # v_c = node_path[c_idx]
+        # logger.info(
+        #     "[Eq.1 OR] Col %d/%d (%s -> %s, R_%d=%d):",
+        #     c_idx,
+        #     num_cols,
+        #     u_c,
+        #     v_c,
+        #     c_idx,
+        #     len(col_rows),
+        # )
+        for r_idx, row in enumerate(col_rows, start=1):
+            h = row["hop"]
+            # logger.info(
+            #     "Row %d = %s:%s -> %s:%s (free=%d/%d)",
+            #     r_idx,
+            #     h["src_device"],
+            #     h["from_port"],
+            #     h["dst_device"],
+            #     h["to_port"],
+            #     row["bitmap"].bit_count(),
+            #     slots,
+            # )
+        # for r_idx, row in enumerate(col_rows, start=1):
+        #     tag = f"B[{r_idx},{c_idx}]"
+            # logger.info("%-6s : %s", tag, row["bm_str"])
+        # final bitmap of Column[i] or H[i]
+        # h_tag = f"H[{c_idx}]"
+        # logger.info("%-6s : %s", h_tag, h_c_str)
+
+    # h_chain = " & ".join(f"H[{c_idx}]" for c_idx in range(1, num_cols + 1))
+    # logger.info(
+    #     "[Eq.2-3 AND] P = %s | reduce_ops=%d (%d OR + %d AND), free=%d/%d:",
+    #     h_chain,
+    #     total_reduce_ops,
+    #     or_ops,
+    #     and_ops,
+    #     end_to_end_bm.bit_count(),
+    #     slots,
+    # )
+    for c_idx, h_c_str in enumerate(h_strs, start=1):
+        h_tag = f"H[{c_idx}]"
+        # logger.info("  %-6s : %s", h_tag, h_c_str)
+    # logger.info("%-6s : %s", "P", p_str)
+
+    if end_to_end_bm == 0:
+        logger.info(
+            "[BitOps] Candidate[%d]: P is all zeros -> no contiguous %d-slot window possible.",
+            path_id,
+            required_slots,
+        )
+        return None
+
+    # Equations (4) & (5): Lazy step-1 sliding-window candidate tuples T + linear column verification
+    target = "1" * required_slots
+    tuple_starts: List[int] = []
+    pos = p_str.find(target, 0)
+    while pos != -1:
+        tuple_starts.append(pos)
+        pos = p_str.find(target, pos + 1)
+
+    if not tuple_starts:
+        logger.info(
+            "[Eq.4 Tuples] |T|=0 (no %d contiguous free slots in P) -> Candidate[%d] blocked.",
+            required_slots,
+            path_id,
+        )
+        return None
+
+    tuples_full_str = ", ".join(
+        f"({s}..{s + required_slots - 1})" for s in tuple_starts
+    )
+    # logger.info(
+    #     "[Eq.4 Tuples] |T|=%d sliding %d-slot window(s) in P:",
+    #     len(tuple_starts),
+    #     required_slots,
+    # )
+    # logger.info("  [%s]", tuples_full_str)
+
+    tuples_checked = 0
+    slice_checks = 0
+
+    for s in tuple_starts:
+        tuples_checked += 1
+        end_s = s + required_slots - 1
+        selected_hops: List[Dict[str, Any]] = []
+
+        logger.info("Starting slot indices match from (%d..%d):", s, end_s)
+
+        for c_idx, col_rows in enumerate(matrix_cols, start=1):
+            matched_hop: Optional[Dict[str, Any]] = None
+            for r_idx, row in enumerate(col_rows, start=1):
+                slice_checks += 1
+                h = row["hop"]
+                port_label = f"{h['src_device']}:{h['from_port']}->{h['dst_device']}:{h['to_port']}"
+                is_match = row["bm_str"].startswith(target, s)
+                b_slice = row["bm_str"][s: s + required_slots]
+                op = "==" if is_match else "!="
+                verdict = "MATCH" if is_match else "miss"
+                # logger.info(
+                #     "  Col %d Row %d (%s): B[%d..%d] = %s %s %s -> %s",
+                #     c_idx,
+                #     r_idx,
+                #     port_label,
+                #     s,
+                #     end_s,
+                #     b_slice,
+                #     op,
+                #     target,
+                #     verdict,
+                # )
+                if is_match:
+                    matched_hop = h
+                    break
+
+            if matched_hop is None:
+                logger.info(
+                    "  [Eq.5 Abort] tuple=(%d..%d) failed at Col %d; advancing.",
+                    s,
+                    end_s,
+                    c_idx,
+                )
+                break
+            selected_hops.append(matched_hop)
+
+        if len(selected_hops) == num_cols:
+            # logger.info(
+            #     "[BitOps Summary] Candidate[%d] matched tuple=(%d..%d) | reduce_ops=%d | tuples_checked=%d/%d | slice_checks=%d",
+            #     path_id,
+            #     s,
+            #     end_s,
+            #     total_reduce_ops,
+            #     tuples_checked,
+            #     len(tuple_starts),
+            #     slice_checks,
+            # )
+            total_length = round(
+                sum(h.get("length", 0.0) for h in selected_hops), 2
+            )
+            bottleneck_slots = min(h["slots"] for h in selected_hops)
+            hop_str = ", ".join(
+                f"{h['src_device']}:{h['from_port']}->{h['dst_device']}:{h['to_port']}"
+                for h in selected_hops
+            )
+            logger.info(
+                "Selected Path[%d]: [%s] | d=%.1f km | hops=%d | starting_index=%d | slots=%d",
+                path_id,
+                hop_str,
+                total_length,
+                num_cols,
+                s,
+                required_slots,
+            )
+            return {
+                "path_id": path_id,
+                "node_path": list(node_path),
+                "hops_count": num_cols,
+                "total_length": total_length,
+                "hops": selected_hops,
+                "bottleneck_slots": bottleneck_slots,
+                "starting_index": s,
+            }
+
+    logger.info(
+        "Candidate[%d] exhausted all %d tuple(s) with no match (cross-fiber blocks) | reduce_ops=%d | slice_checks=%d",
+        path_id,
+        len(tuple_starts),
+        total_reduce_ops,
+        slice_checks,
+    )
+    return None
 
 
 def _get_path_hop_edges(
@@ -388,68 +542,6 @@ def _get_hop_bitmap(hop: Dict[str, Any]) -> int:
     raise ValueError(f"Link '{link_id}' bitmap not found.")
 
 
-def intersect_path_bitmaps(selected_path: Dict[str, Any]) -> str:
-    """Intersect slot bitmaps across all hops of a resolved path."""
-    combined_bitmap = (1 << slots) - 1
-    for h in selected_path.get("hops", []):
-        combined_bitmap &= _get_hop_bitmap(h)
-        if combined_bitmap == 0:
-            break
-    return format(combined_bitmap, f"0{slots}b")
-
-
-def build_tiered_candidate_paths(
-    selected_path: Dict[str, Any],
-    all_parallel_paths: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
-    def rank_key(p): return (
-        p["total_length"],
-        -p["bottleneck_slots"],
-        p["hops_count"],
-        p["path_id"],
-    )
-    same_roadm_parallel = sorted(
-        (
-            p
-            for p in all_parallel_paths
-            if p["node_path"] == selected_path["node_path"]
-            and p["path_id"] != selected_path["path_id"]
-        ),
-        key=rank_key,
-    )
-    different_roadms = sorted(
-        (
-            p
-            for p in all_parallel_paths
-            if p["node_path"] != selected_path["node_path"]
-        ),
-        key=rank_key,
-    )
-    return [selected_path, *same_roadm_parallel, *different_roadms]
-
-
-def find_path_slot_block(
-    path_dict: Dict[str, Any],
-    m_slots: int,
-) -> Optional[Dict[str, Any]]:
-    final_bitmap = intersect_path_bitmaps(path_dict)
-    starting_index = final_bitmap.find("1" * m_slots)
-    if starting_index == -1:
-        return None
-    starting_freq_hz = f_min + starting_index * min_slot_granularity
-    central_freq_hz = (
-        f_min + (starting_index + m_slots / 2.0) * min_slot_granularity
-    )
-    return {
-        "path": path_dict,
-        "starting_index": starting_index,
-        "starting_frequency_hz": starting_freq_hz,
-        "central_frequency_hz": central_freq_hz,
-        "starting_frequency_thz": round(starting_freq_hz / 1e12, 4),
-        "central_frequency_thz": round(central_freq_hz / 1e12, 4),
-    }
-
-
 def _attach_path_qots(
     paths: List[Dict[str, Any]],
     qot_dict: Dict[str, Any],
@@ -466,13 +558,42 @@ def _attach_path_qots(
     return attached
 
 
+def _build_sorted_node_candidates(
+    G: nx.MultiGraph,
+    node_paths: List[List[str]],
+) -> List[Dict[str, Any]]:
+    candidates: List[Dict[str, Any]] = []
+    for node_path in node_paths:
+        hops: List[Dict[str, Any]] = []
+        for i in range(len(node_path) - 1):
+            u, v = node_path[i], node_path[i + 1]
+            min_len = min(
+                float(d.get("length", 80.0)) for d in G[u][v].values()
+            )
+            hops.append({
+                "src_device": u,
+                "dst_device": v,
+                "length": min_len,
+            })
+        candidates.append({
+            "node_path": node_path,
+            "hops_count": len(hops),
+            "total_length": round(sum(h["length"] for h in hops), 2),
+            "hops": hops,
+        })
+    candidates.sort(
+        key=lambda c: (c["total_length"], c["hops_count"], c["node_path"])
+    )
+    for idx, cand in enumerate(candidates, start=1):
+        cand["path_id"] = idx
+    return candidates
+
+
 def path_computation_and_qot(
     src: str,
     dst: str,
     bit_rate: float = 0,
 ) -> Dict[str, Any]:
-    # timer start to calculate total time consumed in path computation phase
-    start_time = time.perf_counter()
     G = TOPOLOGY_GRAPH
     if G is None:
         raise ValueError("NetworkX graph is not initialized.")
@@ -501,58 +622,96 @@ def path_computation_and_qot(
     simple_G = nx.Graph(G)
     node_paths = list(nx.all_simple_paths(
         simple_G, source=src, target=dst, cutoff=max_hops))
-    # logger.info(
-    #     f"Total {len(node_paths)} candiate paths found within {max_hops} hops)")
-
-    all_parallel_paths: List[Dict[str, Any]] = []
-    for node_path in node_paths:
-        expanded = expand_node_path_to_parallel_paths(
-            node_path,
-            start_id=len(all_parallel_paths) + 1,
+    node_candidates = _build_sorted_node_candidates(G, node_paths)
+    node_paths = [c["node_path"] for c in node_candidates]
+    logger.info(
+        "%d node paths within %d hops:",
+        len(node_candidates),
+        max_hops,
+    )
+    for cand in node_candidates:
+        logger.info(
+            "[%d]: %s | d=%.1f km | hops=%d",
+            cand["path_id"],
+            " -> ".join(cand["node_path"]),
+            cand["total_length"],
+            cand["hops_count"],
         )
-        all_parallel_paths.extend(expanded)
 
-    selected_path = select_least_bottleneck_path(all_parallel_paths)
+    feasible_node_candidates = probe_qot_on_node_candidates(
+        node_candidates, bit_rate
+    )
+    if not feasible_node_candidates:
+        return {
+            "source": src,
+            "destination": dst,
+            "node_paths": node_paths,
+            "total_node_paths": len(node_paths),
+            "total_parallel_paths": 0,
+            "selected_path": None,
+            "selected_paths": [],
+            "parallel_paths": [],
+            "blocking_reason": "path",
+        }
+    selected_path: Optional[Dict[str, Any]] = None
+    matched_candidate: Optional[Dict[str, Any]] = None
+    for cand in feasible_node_candidates:
+        resolved = expand_node_to_parallel_for_spectrum_check(
+            node_path=cand["node_path"],
+            required_slots=int(cand["probe_m_slots"]),
+            path_id=cand["path_id"],
+        )
+        if resolved is not None:
+            selected_path = resolved
+            matched_candidate = cand
+            break
+
+    if selected_path is None or matched_candidate is None:
+        logger.info(
+            "Spectrum block for %s->%s (%gG): none of the %d QoT-feasible node path(s) has contiguous spectrum.",
+            src,
+            dst,
+            bit_rate / 1e9,
+            len(feasible_node_candidates),
+        )
+        return {
+            "source": src,
+            "destination": dst,
+            "node_paths": node_paths,
+            "total_node_paths": len(node_paths),
+            "total_parallel_paths": 0,
+            "selected_path": None,
+            "selected_paths": [],
+            "parallel_paths": [],
+            "blocking_reason": "spectrum",
+        }
 
     selected_paths: List[Dict[str, Any]] = []
     blocking_reason: Optional[str] = None
-    # logger.info("[TIMER] Path Computation Phase: %.3f ms",
-    #             (time.perf_counter() - start_time) * 1000)
-    if selected_path:
-        # candidate paths ordered: selected path -> parallel fibers -> alternate sh+1 paths
-        tiered_candidates = build_tiered_candidate_paths(
-            selected_path=selected_path,
-            all_parallel_paths=all_parallel_paths,
-        )
-        qot_start = time.perf_counter()
-        qot_result = quality_of_transmission(
-            selected_path=selected_path,
-            tiered_candidates=tiered_candidates,
-            slot_finder=find_path_slot_block,
-            bit_rate=bit_rate,
-        )
-        # logger.info("[TIMER] QoT Phase: %.3f ms",
-        #             (time.perf_counter() - qot_start) * 1000)
-        resolved_primary = qot_result.pop("_resolved_paths", None)
-        selected_path["qot"] = qot_result
+    qot_result = quality_of_transmission(
+        selected_path=selected_path,
+        starting_index=int(selected_path["starting_index"]),
+        bit_rate=bit_rate,
+        mode_format=matched_candidate.get("probe_mode"),
+    )
+    resolved_primary = qot_result.pop("_resolved_paths", None)
+    selected_path["qot"] = qot_result
 
-        if qot_result.get("is_feasible") and resolved_primary:
-            selected_paths = _attach_path_qots(resolved_primary, qot_result)
-        else:
-            selected_paths.append(selected_path)
-            blocking_reason = qot_result.get("blocking_reason") or "path"
+    if qot_result.get("is_feasible") and resolved_primary:
+        selected_paths = _attach_path_qots(resolved_primary, qot_result)
     else:
-        blocking_reason = "spectrum" if node_paths else "path"
+        selected_paths.append(selected_path)
+        blocking_reason = qot_result.get("blocking_reason") or "path"
 
     return {
         "source": src,
         "destination": dst,
         "node_paths": node_paths,
         "total_node_paths": len(node_paths),
-        "total_parallel_paths": len(all_parallel_paths),
+        "total_parallel_paths": 1,
         "selected_path": selected_path,
         "selected_paths": selected_paths,
-        "parallel_paths": all_parallel_paths,
+        "parallel_paths": [selected_path],
         "blocking_reason": blocking_reason,
     }
 

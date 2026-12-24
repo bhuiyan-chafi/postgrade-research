@@ -1,4 +1,4 @@
-# python tests/test.py --src=london --dst=milan --bitrate=400
+# python tests/test.py --src=london --dst=brussels --bitrate=400
 import argparse
 import json
 import logging

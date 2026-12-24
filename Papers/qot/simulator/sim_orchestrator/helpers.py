@@ -5,7 +5,6 @@ import math
 import os
 import random
 import sys
-import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
@@ -129,7 +128,6 @@ def run_erlang_simulation(
     weights = [float(parameters.bit_rate_percentage[str(br)]) for br in bit_rates]
     min_steady_requests = int(getattr(parameters, "min_requests", 1000))
 
-    start_wall = time.perf_counter()
     virtual_time = 0.0
     active_heap: list[tuple[float, str]] = []
     transient_requests = 0
@@ -197,21 +195,19 @@ def run_erlang_simulation(
             rel_ci = None
 
         if steady_requests % 1000 == 0 and output_path is not None:
+            stage_bp = failed / steady_requests
             ci_str = f"{rel_ci:.4f}" if rel_ci is not None else "N/A"
             with open(output_path, "a", encoding="utf-8") as f:
                 f.write(
                     f"[{steady_requests}] successful_requests={provisioned}, "
                     f"blocked_requests_path={blocked_due_to_path}, "
-                    f"blocked_requests_spectrum={blocked_due_to_spectrum}, ci={ci_str}\n"
+                    f"blocked_requests_spectrum={blocked_due_to_spectrum}, "
+                    f"blocking_probability={stage_bp:.6f}, ci={ci_str}\n"
                 )
 
         if steady_requests >= min_steady_requests and rel_ci is not None and rel_ci <= ci_threshold:
             break
 
-    elapsed_raw = time.perf_counter() - start_wall
-    elapsed_sec = round(elapsed_raw, 3)
-    total_requests = transient_requests + steady_requests
-    avg_exec_ms = round((elapsed_raw * 1000.0) / total_requests, 3) if total_requests > 0 else 0.0
     blocking_prob = round(failed / steady_requests, 6) if steady_requests > 0 else 0.0
 
     return {
@@ -224,8 +220,6 @@ def run_erlang_simulation(
         "blocked_due_to_spectrum": blocked_due_to_spectrum,
         "blocking_probability": blocking_prob,
         "relative_ci": round(rel_ci, 6) if rel_ci is not None else None,
-        "execution_time_sec": elapsed_sec,
-        "avg_execution_time_ms": avg_exec_ms,
     }
 
 
@@ -256,8 +250,6 @@ def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
         "blocked_due_to_spectrum": stats["blocked_due_to_spectrum"],
         "blocking_probability": stats["blocking_probability"],
         "relative_ci": stats["relative_ci"],
-        "execution_time_sec": stats["execution_time_sec"],
-        "avg_execution_time_ms": stats["avg_execution_time_ms"],
     }
     with open(output_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, indent=4) + "\n\n")
