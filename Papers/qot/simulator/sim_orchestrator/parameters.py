@@ -38,7 +38,7 @@ bit_rates = [100, 200, 400]
 bit_rate_percentage = {
     "100": 25,
     "200": 25,
-    "400": 65
+    "400": 50
 }
 # the simulator script will set this load across and then start simulation
 transient_phase_duration = 120  # seconds

@@ -27,16 +27,11 @@ logging.getLogger("gnpy.topology.request").setLevel(logging.WARNING)
 
 DEVICE_TYPE_CACHE: Dict[str, Tuple[str, str]] = {}
 _EQUIPMENT_CACHE: Optional[Dict[str, Any]] = None
-_DESIGNED_NETWORK_CACHE: Dict[
-    Tuple[str, Tuple[Tuple[str, ...], Tuple[float, ...]]],
-    Tuple[Any, str, str],
-] = {}
 _QOT_COMB_CACHE: Dict[
     Tuple[str, Tuple[Tuple[str, ...], Tuple[float, ...]], str, int],
     Optional[Dict[str, Any]],
 ] = {}
 _DEVICE_TYPE_CACHE_BUILD_MS: float = 0.0
-_DESIGNED_NETWORK_CACHE_BUILD_MS: float = 0.0
 _QOT_COMB_CACHE_BUILD_MS: float = 0.0
 
 _SKIP_SIZE_TYPES = (
@@ -108,8 +103,6 @@ def log_lazy_cache_stats(erlang: Optional[Any] = None) -> Dict[str, Dict[str, An
     prefix = f"[Erlang={erlang}] " if erlang is not None else ""
     caches = (
         ("DEVICE_TYPE_CACHE", DEVICE_TYPE_CACHE, _DEVICE_TYPE_CACHE_BUILD_MS),
-        ("_DESIGNED_NETWORK_CACHE", _DESIGNED_NETWORK_CACHE,
-         _DESIGNED_NETWORK_CACHE_BUILD_MS),
         ("_QOT_COMB_CACHE", _QOT_COMB_CACHE, _QOT_COMB_CACHE_BUILD_MS),
     )
     summary: Dict[str, Dict[str, Any]] = {}
@@ -133,13 +126,11 @@ def log_lazy_cache_stats(erlang: Optional[Any] = None) -> Dict[str, Dict[str, An
 
 
 def reset_device_type_cache() -> None:
-    global _EQUIPMENT_CACHE, _DEVICE_TYPE_CACHE_BUILD_MS, _DESIGNED_NETWORK_CACHE_BUILD_MS, _QOT_COMB_CACHE_BUILD_MS
+    global _EQUIPMENT_CACHE, _DEVICE_TYPE_CACHE_BUILD_MS, _QOT_COMB_CACHE_BUILD_MS
     DEVICE_TYPE_CACHE.clear()
-    _DESIGNED_NETWORK_CACHE.clear()
     _QOT_COMB_CACHE.clear()
     _EQUIPMENT_CACHE = None
     _DEVICE_TYPE_CACHE_BUILD_MS = 0.0
-    _DESIGNED_NETWORK_CACHE_BUILD_MS = 0.0
     _QOT_COMB_CACHE_BUILD_MS = 0.0
 
 
@@ -312,13 +303,6 @@ def _build_designed_gnpy_network(
     power_watts: float,
     tx_power_watts: float,
 ) -> Tuple[Any, str, str]:
-    global _DESIGNED_NETWORK_CACHE_BUILD_MS
-    cache_key = (trx_type, _route_distance_key(path_dict))
-    cached = _DESIGNED_NETWORK_CACHE.get(cache_key)
-    if cached is not None:
-        return cached
-
-    start_time = time.perf_counter()
     gnpy_topology, src_trx_uid, dst_trx_uid = translate_path_to_gnpy_topology(
         path_dict, trx_type
     )
@@ -352,11 +336,7 @@ def _build_designed_gnpy_network(
         set_connector_losses=True,
         verbose=False,
     )
-    result = (network, src_trx_uid, dst_trx_uid)
-    _DESIGNED_NETWORK_CACHE[cache_key] = result
-    _DESIGNED_NETWORK_CACHE_BUILD_MS += (
-        time.perf_counter() - start_time) * 1000
-    return result
+    return (network, src_trx_uid, dst_trx_uid)
 
 
 def _route_distance_key(
@@ -421,6 +401,7 @@ def _evaluate_single_path_gnpy(
         cached_entry = _QOT_COMB_CACHE[comb_key]
     else:
         global _QOT_COMB_CACHE_BUILD_MS
+        comb_start_time = time.perf_counter()
         path_network, src_trx_uid, dst_trx_uid = _build_designed_gnpy_network(
             path_dict=alloc_path,
             sim_equipment=sim_equipment,
@@ -431,7 +412,6 @@ def _evaluate_single_path_gnpy(
             power_watts=power_watts,
             tx_power_watts=tx_power_watts,
         )
-        comb_start_time = time.perf_counter()
 
         tx_power_mode = cand_mode.get("tx_channel_power_max_dbm")
         carrier_tx_power = dbm2watt(
@@ -743,11 +723,11 @@ def quality_of_transmission(
                         tx_power_watts=tx_power_watts,
                         sys_margin=sys_margin,
                     )
-                    # logger.info("[TIMER] Single Path GNPy [%s %d/%d]: %.3f ms",
-                    #             cand_format,
-                    #             path_idx,
-                    #             cand_required_transceivers,
-                    #             (time.perf_counter() - eval_start) * 1000)
+                    logger.info("[TIMER] Single Path GNPy [%s %d/%d]: %.3f ms",
+                                cand_format,
+                                path_idx,
+                                cand_required_transceivers,
+                                (time.perf_counter() - eval_start) * 1000)
                     if eval_res is None:
                         failed_qot_routes.add(
                             _route_distance_key(cand_alloc["path"]))
