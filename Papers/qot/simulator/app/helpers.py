@@ -399,9 +399,9 @@ def expand_node_to_parallel_for_spectrum_check(
         )
         return None
 
-    tuples_full_str = ", ".join(
-        f"({s}..{s + required_slots - 1})" for s in tuple_starts
-    )
+    # tuples_full_str = ", ".join(
+    #     f"({s}..{s + required_slots - 1})" for s in tuple_starts
+    # )
     # logger.info(
     #     "[Eq.4 Tuples] |T|=%d sliding %d-slot window(s) in P:",
     #     len(tuple_starts),
@@ -629,19 +629,32 @@ def path_computation_and_qot(
         len(node_candidates),
         max_hops,
     )
-    for cand in node_candidates:
-        logger.info(
-            "[%d]: %s | d=%.1f km | hops=%d",
-            cand["path_id"],
-            " -> ".join(cand["node_path"]),
-            cand["total_length"],
-            cand["hops_count"],
-        )
+    # for cand in node_candidates:
+    #     logger.info(
+    #         "[%d]: %s | d=%.1f km | hops=%d",
+    #         cand["path_id"],
+    #         " -> ".join(cand["node_path"]),
+    #         cand["total_length"],
+    #         cand["hops_count"],
+    #     )
 
-    feasible_node_candidates = probe_qot_on_node_candidates(
-        node_candidates, bit_rate
-    )
-    if not feasible_node_candidates:
+    selected_path: Optional[Dict[str, Any]] = None
+    matched_candidate: Optional[Dict[str, Any]] = None
+    qot_feasible_count = 0
+
+    for cand in probe_qot_on_node_candidates(node_candidates, bit_rate):
+        qot_feasible_count += 1
+        resolved = expand_node_to_parallel_for_spectrum_check(
+            node_path=cand["node_path"],
+            required_slots=int(cand["probe_m_slots"]),
+            path_id=cand["path_id"],
+        )
+        if resolved is not None:
+            selected_path = resolved
+            matched_candidate = cand
+            break
+
+    if qot_feasible_count == 0:
         return {
             "source": src,
             "destination": dst,
@@ -653,18 +666,6 @@ def path_computation_and_qot(
             "parallel_paths": [],
             "blocking_reason": "path",
         }
-    selected_path: Optional[Dict[str, Any]] = None
-    matched_candidate: Optional[Dict[str, Any]] = None
-    for cand in feasible_node_candidates:
-        resolved = expand_node_to_parallel_for_spectrum_check(
-            node_path=cand["node_path"],
-            required_slots=int(cand["probe_m_slots"]),
-            path_id=cand["path_id"],
-        )
-        if resolved is not None:
-            selected_path = resolved
-            matched_candidate = cand
-            break
 
     if selected_path is None or matched_candidate is None:
         logger.info(
@@ -672,7 +673,7 @@ def path_computation_and_qot(
             src,
             dst,
             bit_rate / 1e9,
-            len(feasible_node_candidates),
+            qot_feasible_count,
         )
         return {
             "source": src,

@@ -80,31 +80,19 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
     - but we can solve this by changing the math, which can reduce the combinatorial execution from `exponential` to `linear`.
     - we have all our candidate paths here `node_paths`. This collections contain path with different hops. So, first we will sort them out based on distance.
         - then put a log to see the paths with their distances (sorted)
-    - then we perform a probe qot on the candidate paths. We will declare a function `probe_qot_on_node_candidates()` in @qot.py or @qot_engine.py (based on the current distribution find a suitable place) and then send all the candidate paths for a initial check. From there we will receive a collection of path that passed the QoT.
-        - even here we can reduce the computation. For example all the paths will be sorted based on distance. If we start from the first path and get the first infeasibility at 4th candidate, we can stop immediately because rest of them will be fore sure infeasible. And we check only for the requested bitrate mode.  
-        - then we log the passed path candidates sorted by their distances
+    - then we perform a **lazy interleaved** probe QoT + spectrum check on the distance-sorted candidates via `probe_qot_on_node_candidates()` in @qot.py (implemented as a generator yielding one candidate at a time):
+        - starting from Candidate `[1]`, we probe only the requested bitrate mode; if it passes QoT, we immediately yield it to `expand_node_to_parallel_for_spectrum_check()` (saving the feasible mode's required FSUs $k$ and probe GSNR results).
+        - as soon as a QoT-feasible candidate matches contiguous spectrum, we **stop immediately** so longer candidates `[i+1..N]` are never probed or added to `_QOT_COMB_CACHE`.
+        - if a candidate fails QoT, we stop strictly at that first infeasibility (returning `blocking_reason = "path"` if `0` candidates passed QoT so far, or `blocking_reason = "spectrum"` if `>= 1` earlier candidate passed QoT but failed spectrum).
 
         ```bash
         [routes.py]: Simulating for london->milan with 200.0Gbps
-        [helpers.py]: Total 7 candidate node paths found within 5 hops (sorted by distance):
-        [helpers.py]: [1]: london -> paris -> strasbourg -> zurich -> milan | distance=1659.0 km | hops=4
-        [helpers.py]: [2]: london -> paris -> lyon -> zurich -> milan | distance=1942.0 km | hops=4
-        [helpers.py]: [3]: london -> amsterdam -> brussels -> frankfurt -> munich -> milan | distance=2251.0 km | hops=5
-        [helpers.py]: [4]: london -> paris -> brussels -> frankfurt -> munich -> milan | distance=2359.0 km | hops=5
-        [helpers.py]: [5]: london -> paris -> strasbourg -> frankfurt -> munich -> milan | distance=2363.0 km | hops=5
-        [helpers.py]: [6]: london -> amsterdam -> hamburg -> frankfurt -> munich -> milan | distance=2662.0 km | hops=5
-        [helpers.py]: [7]: london -> amsterdam -> hamburg -> berlin -> munich -> milan | distance=2752.0 km | hops=5
-        [qot.py]: QoT-feasible node paths for 200G: 7/7
-        [qot.py]: [1]: london -> paris -> strasbourg -> zurich -> milan | GSNR=21.57 dB (Req=16.00 dB) | slots=6
-        [qot.py]: [2]: london -> paris -> lyon -> zurich -> milan | GSNR=21.04 dB (Req=16.00 dB) | slots=6
-        [qot.py]: [3]: london -> amsterdam -> brussels -> frankfurt -> munich -> milan | GSNR=20.33 dB (Req=16.00 dB) | slots=6
-        [qot.py]: [4]: london -> paris -> brussels -> frankfurt -> munich -> milan | GSNR=20.18 dB (Req=16.00 dB) | slots=6
-        [qot.py]: [5]: london -> paris -> strasbourg -> frankfurt -> munich -> milan | GSNR=20.17 dB (Req=16.00 dB) | slots=6
-        [qot.py]: [6]: london -> amsterdam -> hamburg -> frankfurt -> munich -> milan | GSNR=19.74 dB (Req=16.00 dB) | slots=6
-        [qot.py]: [7]: london -> amsterdam -> hamburg -> berlin -> munich -> milan | GSNR=19.63 dB (Req=16.00 dB) | slots=6
+        [helpers.py]: 7 node paths within 5 hops:
+        [qot.py]: Probe-QoT Candidate[1/7] (200G): GSNR=21.57 dB (Req=16.00 dB) | slots=6
+        [helpers.py]: Selected Path[1]: [...] | d=1659.0 km | hops=4 | starting_index=0 | slots=6
+        [qot.py]: Running actual QoT on [london -> paris -> strasbourg -> zurich -> milan] for 200.0Gbps
         ```
 
-    - once we have the feasible path collection sorted by distance, the current flow takes us to the parallel expansion. This is where we are going to bring our new change. We will rename our function from `expand_node_path_to_parallel_paths()` to `expand_node_to_parallel_for_spectrum_check()`, and send each candidate path one by one to that function (saving the feasible mode's required FSUs $k$ along with the probe GSNR results for the candidates).
     - in `expand_node_to_parallel_for_spectrum_check()`, we use a **bitwise matrix reduction** followed by **lazy linear column verification** instead of Cartesian parallel expansion.
 
         #### Mathematical Formulation & Time Complexity

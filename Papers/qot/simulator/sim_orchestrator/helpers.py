@@ -113,6 +113,22 @@ def teardown_lightpath(channel_uuid: str) -> Dict[str, Any]:
     return _api.post_json("/api/teardown", {"uuid": channel_uuid})
 
 
+def _resolve_active_bitrates() -> tuple[list[Any], list[float], str]:
+    active_rates: list[Any] = []
+    active_weights: list[float] = []
+    for br in parameters.bit_rates:
+        w = float(parameters.bit_rate_percentage.get(str(br), 0))
+        if w > 0:
+            active_rates.append(br)
+            active_weights.append(w)
+    if not active_rates:
+        raise ValueError(
+            "At least one bit rate in bit_rate_percentage must have weight > 0."
+        )
+    bitrate_label = f"{active_rates[0]}G" if len(active_rates) == 1 else "Dynamic"
+    return active_rates, active_weights, bitrate_label
+
+
 def run_erlang_simulation(
     erlang: float,
     output_path: Optional[Path] = None,
@@ -124,8 +140,7 @@ def run_erlang_simulation(
     ci_threshold = float(parameters.ci_threshold)
     z = float(parameters.z)
     nodes = list(parameters.nodes)
-    bit_rates = list(parameters.bit_rates)
-    weights = [float(parameters.bit_rate_percentage[str(br)]) for br in bit_rates]
+    bit_rates, weights, bitrate_label = _resolve_active_bitrates()
     min_steady_requests = int(getattr(parameters, "min_requests", 1000))
 
     virtual_time = 0.0
@@ -150,7 +165,10 @@ def run_erlang_simulation(
             teardown_lightpath(ch_uuid)
 
         src, dst = random.sample(nodes, 2)
-        bitrate = random.choices(bit_rates, weights=weights, k=1)[0]
+        if len(bit_rates) == 1:
+            bitrate = bit_rates[0]
+        else:
+            bitrate = random.choices(bit_rates, weights=weights, k=1)[0]
 
         res = provision_lightpath(src, dst, bitrate)
 
@@ -212,6 +230,7 @@ def run_erlang_simulation(
 
     return {
         "erlang": erlang,
+        "bitrate_label": bitrate_label,
         "transient_requests": transient_requests,
         "steady_requests": steady_requests,
         "provisioned": provisioned,
@@ -233,14 +252,16 @@ def init_result_file(filename: str = "base_case.txt") -> Path:
 
 def write_erlang_header(output_path: Path, erlang: Any) -> None:
     sep = "=" * 60
-    header = f"{sep}\nSTARTING SIM: BITRATE=Dynamic | ERLANG={erlang}\n{sep}\n\n"
+    bitrate_label = _resolve_active_bitrates()[2]
+    header = f"{sep}\nSTARTING SIM: BITRATE={bitrate_label} | ERLANG={erlang}\n{sep}\n\n"
     with open(output_path, "a", encoding="utf-8") as f:
         f.write(header)
 
 
 def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
+    bitrate_label = stats.get("bitrate_label") or _resolve_active_bitrates()[2]
     record = {
-        "bitrate": "Dynamic",
+        "bitrate": bitrate_label,
         "load": stats["erlang"],
         "transient_requests": stats["transient_requests"],
         "steady_requests": stats["steady_requests"],

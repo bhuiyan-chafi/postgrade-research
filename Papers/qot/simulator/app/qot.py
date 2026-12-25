@@ -3,7 +3,7 @@ import math
 import sys
 import types
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, Iterator, List, Optional, Tuple, cast
 import numpy as np
 
 from gnpy.core.info import Carrier
@@ -570,11 +570,12 @@ def _evaluate_single_path_gnpy(
 def probe_qot_on_node_candidates(
     node_candidates: List[Dict[str, Any]],
     bit_rate: float,
-) -> List[Dict[str, Any]]:
-    """Probe distance-sorted node-path candidates for the exact requested bitrate,
-    stopping strictly at the first QoT-infeasible candidate."""
+) -> Iterator[Dict[str, Any]]:
+    """Lazily probe distance-sorted node-path candidates one by one for the exact
+    requested bitrate, yielding each QoT-feasible candidate and stopping strictly
+    at the first QoT-infeasible candidate."""
     if not node_candidates or bit_rate <= 0:
-        return list(node_candidates)
+        return
 
     sim_equipment = _load_equipment(get_eqpt_config_path())
     trx_type = _get_terminal_device()
@@ -601,7 +602,7 @@ def probe_qot_on_node_candidates(
             bit_rate / 1e9,
             trx_type,
         )
-        return []
+        return
 
     si_default = sim_equipment["SI"]["default"]
     ref_spacing = float(si_default.spacing)
@@ -615,7 +616,6 @@ def probe_qot_on_node_candidates(
     )
     sys_margin = float(si_default.sys_margins)
 
-    passed_candidates: List[Dict[str, Any]] = []
     total_candidates = len(node_candidates)
 
     for idx, cand in enumerate(node_candidates, start=1):
@@ -688,47 +688,38 @@ def probe_qot_on_node_candidates(
                 pq, _ = eval_res
                 last_gsnr = pq["final_gsnr_01nm_db"]
                 if pq["is_feasible"]:
-                    passed_candidates.append({
+                    logger.info(
+                        "Probe-QoT Candidate[%d/%d] (%gG): GSNR=%.2f dB (Req=%.2f dB) | slots=%d",
+                        cand.get("path_id", idx),
+                        total_candidates,
+                        bit_rate / 1e9,
+                        last_gsnr,
+                        last_req_gsnr,
+                        cand_m_slots,
+                    )
+                    yield {
                         **cand,
                         "probe_mode": cand_format,
                         "probe_m_slots": cand_m_slots,
                         "probe_required_gsnr_db": last_req_gsnr,
                         "probe_qot": pq,
-                    })
+                    }
                     candidate_feasible = True
                     break
 
         if not candidate_feasible:
             gsnr_str = f"{last_gsnr:.2f} dB" if last_gsnr is not None else "N/A"
             logger.info(
-                "QoT probe stopped at Candidate[%d] (%s, %.1f km): GSNR=%s < Req=%.2f dB; skipping %d remaining longer candidate(s).",
+                "QoT probe stopped at Candidate[%d/%d] (%s, %.1f km): GSNR=%s < Req=%.2f dB; skipping %d remaining longer candidate(s).",
                 cand.get("path_id", idx),
+                total_candidates,
                 " -> ".join(node_path),
                 cand.get("total_length", 0.0),
                 gsnr_str,
                 last_req_gsnr,
                 total_candidates - idx,
             )
-            break
-
-    logger.info(
-        "Probe-QoT test for %gG: %d/%d",
-        bit_rate / 1e9,
-        len(passed_candidates),
-        total_candidates,
-    )
-    # for cand in passed_candidates:
-    #     pq_info = cand.get("probe_qot") or {}
-    #     logger.info(
-    #         "[%d]: %s | GSNR=%.2f dB (Req=%.2f dB) | slots=%d",
-    #         cand["path_id"],
-    #         " -> ".join(cand["node_path"]),
-    #         pq_info.get("final_gsnr_01nm_db", 0.0),
-    #         cand.get("probe_required_gsnr_db", 0.0),
-    #         cand.get("probe_m_slots", 0),
-    #     )
-
-    return passed_candidates
+            return
 
 
 def quality_of_transmission(

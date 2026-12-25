@@ -36,9 +36,9 @@ nodes = [
 # the granularity of bit-rates
 bit_rates = [100, 200, 400]
 bit_rate_percentage = {
-    "100": 25,
-    "200": 25,
-    "400": 50
+    "100": 100,
+    "200": 0,
+    "400": 0
 }
 # the simulator script will set this load across and then start simulation
 transient_phase_duration = 120  # seconds
