@@ -45,5 +45,5 @@ transient_phase_duration = 120  # seconds
 initial_holding_time = 60  # seconds
 ci_threshold = 0.1  # 10% relative CI threshold
 z = 1.96       # 95% confidence level
-# because we have 3x parallel links, following the icton paper
-erlangs = [2250, 1950, 1650, 1350, 1050, 750]
+# because we have 2x parallel links, following the icton paper
+erlangs = [1500, 1300, 1100, 900, 700, 500]

@@ -19,7 +19,7 @@ We are going to collect:
 
 ## Topology Design
 
-The topology will contain ROADMs only. Why? In this simulation we are focusing on spectrum efficiency. The path blocking is expected only in terms of spectrum unavailability not physical lackings. So we are going to assume that we have enough number of transponders/transceivers available. But QoT requires a specific model for GSNR calculation. This is why in the simulation parameters we will hard code a fixed model of terminal device.
+The [topology-configuration](../topology_data.md) will contain ROADMs only. Why? In this simulation we are focusing on spectrum efficiency. The path blocking is expected only in terms of spectrum unavailability not physical lackings. So we are going to assume that we have enough number of transponders/transceivers available. But QoT requires a specific model for GSNR calculation. This is why in the simulation parameters we will hard code a fixed model of terminal device.
 
 1. How many nodes we are going to have?
 
@@ -95,7 +95,7 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
 
     - in `expand_node_to_parallel_for_spectrum_check()`, we use a **bitwise matrix reduction** followed by **lazy linear column verification** instead of Cartesian parallel expansion.
 
-        #### Mathematical Formulation & Time Complexity
+      #### Mathematical Formulation & Time Complexity
 
         **Notation:**
         - $C$: number of **columns** = number of hops along the candidate node path.
@@ -128,7 +128,7 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
           - **Worst case** (up to $|T|$ tuples tested before succeeding or blocking): **$\mathcal{O}(|T| \cdot R \cdot C) \subseteq \mathcal{O}(S \cdot R \cdot C)$** (strictly polynomial, eliminating the exponential $R^C$ blowup).
         - Works for both uniform ($R_c = R$) and non-uniform numbers of **rows per column** ($R_c$ varying across hops $c$).
 
-        #### Step-by-Step Worked Example (Proving Equations 1–5)
+      #### Step-by-Step Worked Example (Proving Equations 1–5)
 
         Consider path `A -> B -> C` for a `100G` demand with toy bitmap width $S = 8$ (indices $0 \dots 7$):
         - $C = 2$ columns (hops): Col 1 = `A -> B`, Col 2 = `B -> C`
