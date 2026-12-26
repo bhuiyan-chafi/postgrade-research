@@ -9,8 +9,11 @@ from app.helpers import (
     link_hash_map,
 )
 from app.routes import bp
+import atexit
 import os
 import logging
+import logging.handlers
+import queue
 from flask import Flask
 from dotenv import load_dotenv
 import networkx as nx
@@ -22,10 +25,62 @@ sys.path.insert(0, str(Path(__file__).parent.parent.resolve()))
 
 load_dotenv()
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="[%(asctime)s] [%(levelname)s] [%(name)s]: %(message)s"
-)
+
+class _NonBlockingQueueHandler(logging.handlers.QueueHandler):
+    """Enqueue log records without blocking request threads if stderr stalls."""
+
+    def enqueue(self, record: logging.LogRecord) -> None:
+        try:
+            self.queue.put_nowait(record)
+        except queue.Full:
+            try:
+                self.queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self.queue.put_nowait(record)
+            except queue.Full:
+                pass
+
+
+def _stop_logging(
+    listener: logging.handlers.QueueListener,
+    log_queue: "queue.Queue[logging.LogRecord]",
+) -> None:
+    try:
+        listener.stop()
+    except queue.Full:
+        try:
+            log_queue.get_nowait()
+            listener.stop()
+        except Exception:
+            pass
+
+
+def _setup_logging(max_queue_size: int = 2048) -> logging.handlers.QueueListener:
+    log_queue: "queue.Queue[logging.LogRecord]" = queue.Queue(
+        maxsize=max_queue_size
+    )
+    stream_handler = logging.StreamHandler()
+    stream_handler.setFormatter(
+        logging.Formatter("[%(asctime)s] [%(levelname)s] [%(name)s]: %(message)s")
+    )
+    queue_handler = _NonBlockingQueueHandler(log_queue)
+
+    root_logger = logging.getLogger()
+    root_logger.handlers.clear()
+    root_logger.setLevel(logging.INFO)
+    root_logger.addHandler(queue_handler)
+
+    listener = logging.handlers.QueueListener(
+        log_queue, stream_handler, respect_handler_level=True
+    )
+    listener.start()
+    atexit.register(_stop_logging, listener, log_queue)
+    return listener
+
+
+_log_listener = _setup_logging()
 logger = logging.getLogger("main.py")
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 TOPOLOGY_GRAPH: Optional[nx.MultiGraph] = None

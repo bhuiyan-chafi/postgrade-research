@@ -1,8 +1,17 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+    mode: "non-blocking"
+    max-buffer-size: "4m"
+
 services:
   db:
     image: postgres:16-alpine
     container_name: qot_paper_db
     restart: always
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-qot_paper}
       POSTGRES_USER: ${POSTGRES_USER:-qot_user}
@@ -24,6 +33,7 @@ services:
       dockerfile: Dockerfile
     container_name: qot_paper_app
     restart: always
+    logging: *default-logging
     depends_on:
       db:
         condition: service_healthy
@@ -49,6 +59,7 @@ services:
       dockerfile: Dockerfile
     container_name: qot_paper_gui
     restart: always
+    logging: *default-logging
     depends_on:
       - app
     environment:
