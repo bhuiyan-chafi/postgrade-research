@@ -49,3 +49,13 @@ line_link_types = ["line", "optical-line", "oms", "multiplex"]
 default_fiber_variety = "SSMF"
 fiber_loss_coef = 0.2
 default_edfa_variety = "std_low_gain"
+
+# Worst-case (75°C) single-module electrical power dissipation (W) per transceiver mode
+# Kept here rather than eqpt_config.json because GNPy strictly validates eqpt_config.json against its YANG schema.
+TRANSCEIVER_MODE_POWER_W = {
+    "FS_Ciena_QDD-ZRP-400G": {
+        "100G-O-31.5": 18.6,
+        "200G-E-60": 21.5,
+        "400G-E-65": 22.7,
+    },
+}

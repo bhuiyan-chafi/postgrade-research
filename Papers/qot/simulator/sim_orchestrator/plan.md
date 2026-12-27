@@ -7,13 +7,13 @@ This document details the simulation plan.
 We are going to collect:
 
 1. Modern ZR and ZR+ transceivers have higher bitrate capacities using reduced number of Frequency Slot Units (FSUs).
-2. For example a `FS_Ciena_QDD-ZRP-400G` transceiver requires 3, 3/6, and 6 FSUs for 100G, 200G and 400G transmissions.
+2. For example a `FS_Ciena_QDD-ZRP-400G` transceiver requires 3, 6, and 6 FSUs for 100G, 200G and 400G transmissions.
 3. This indicates that, with higher bandwidth we can use advanced modulation formats, such as: 8, 16, 32 and 64 QAM.
 4. But they are not feasible for transmissions like 100G because of less bandwidth. If the channels bandwidth is lower, having too many constellation point within that width creates noises and corrupts data.
 5. In this research we are going to investigate two theories:
     - what happens when we provision exact bandwidth channels for requested bitrates  with required FSUs. For example: 100 -> 3, 200 -> 3 (we are not considering the 200G-65GBaud mode), and 400 -> 6.
-    - on the other hand what happens if we provision 100, 200->3, and 400->6? What happens if we keep some channels active (big pipes with highest bitrate) even if they are not transmitting for future requests?
-6. We are going to take notes of path blocking probabilities, total power consumed, and memory consumption for caching (in other test cases).
+    - on the other hand what happens if we provision 100, 200->6, and 400->6? What happens if we keep some channels active (big pipes with highest bitrate) even if they are not transmitting for future requests? **Not explored currently**
+6. We are going to take notes of path blocking probabilities and power consumption studies.
 
 ***Maybe other ideas will pop-up during the research***
 
@@ -213,15 +213,132 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
 
 ##### Power Consumption
 
-GNPy not only calculates the E2E GSNR but also consumes the total power consumed for each propagation. Right now these are the calculations we are performing:
+From our `Routing Modulation & Spectrum Assignment (RMSA)` algorithm and integration of GNPy, we have setup a simulation where we can put network loads and find our Blocking Probability. Alongside blocking probability, we also study physical resource utilization (pluggable transceivers and spectrum) and electrical power/energy consumption across the **base** (`main`, single-carrier) and **fallback** (`fallback`, multi-carrier split) cases.
 
-```bash
-Results: GSNR=18.68 dB (Req=13.10 dB, Margin=+5.58 dB), OSNR=20.04 dB, Trx=4 | CD=27705.3 ps/nm, PMD=1.63 ps, Latency=8.124 ms
-```
+> **System Boundary:** Power accounting is scoped strictly to **dynamic transceiver module power** (the load- and modulation-dependent component controlled by RMSA). Optical line-system (OLS) infrastructure — ROADMs and inline/booster/preamp EDFAs — is always-on and static (load-independent) across all compared RMSA schemes, and is therefore excluded from dynamic power comparisons.
 
-But in `eqpt_config` we also have the launch power stated per operational-mode based on the transceiver. Right now we are working with `FS_Ciena_QDD-ZRP-400G` that is why ``equalization_offset_db` is only available for this model. Based on this and other equipment power consumption, can we calculate the following for a single request:
+The current configuration in @eqpt_config.json doesn't provide any field to put the power related information. Since number of transceivers and power consumption is a related study, we proceed with both of them using @qdd_zrp_400g_ciena_data_sheet.md:
 
-- E2E power consumption for establishing the lightpath
+- does GNPy provide any type of runtime API or functionalities to calculate any type of power related information?
+
+> For wall-plug electrical power consumption, GNPy doesn't provide anything built-in (it models optical signal power only).
+
+- what kind of power related information we get or calculate from @qdd_zrp_400g_ciena_data_sheet.md? If GNPy doesn't have anything we can design our own.
+
+The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum power dissipation at $75^\circ\text{C}$ (worst-case thermal operating condition, single non-breakout client mode):
+
+- `400G-E-65` -> `75 GHz`, `6 FSUs` consumes `22.7 W` per module at $75^\circ\text{C}$
+- `200G-E-60` -> `75 GHz`, `6 FSUs` consumes `21.5 W` per module at $75^\circ\text{C}$
+- `100G-O-31.5` -> `37.5 GHz`, `3 FSUs` consumes `18.6 W` per module at $75^\circ\text{C}$
+- For an E2E bidirectional lightpath we always need `2x` transceivers (`src` and `dst`) per optical carrier, so per-carrier consumption doubles (`45.4 W`, `43.0 W`, and `37.2 W`, respectively).
+
+> How do we calculate physical resource and power consumption?
+
+1. ***Per-Lightpath Pluggables ($N_{\text{plugs}, i}$) and Power ($P_{\text{LP}, i}$) — Base & Fallback Cases***:
+
+   In general, including the optional breakout client-interface offset $\delta_{\text{client}} \in \{0, 0.5\}\text{ W}$, per-sub-channel pair power is $2 \cdot (P_{D, m} + \delta_{\text{client}})$, where $P_{D, m} \in \{P_{D, m}^{\text{typ}}, P_{D, m}^{\text{max}}\}$ is the single-module electrical power dissipation (in $\text{W}$) for operational mode $m$. In our study we adopt $P_{D, m} = P_{D, m}^{\text{max}}$ ($75^\circ\text{C}$ worst case) and exclude $\delta_{\text{client}}$ ($\delta_{\text{client}} = 0\text{ W}$, assuming non-breakout client interfaces).
+
+   For an accepted lightpath $i$ composed of $n_{c,i}$ parallel optical sub-channels:
+   $$N_{\text{plugs}, i} = 2 \cdot n_{c,i}, \qquad P_{\text{LP}, i} = \sum_{j=1}^{n_{c,i}} 2 \cdot P_{D, m_{i,j}}$$
+   When all $n_{c,i}$ sub-channels of lightpath $i$ use the same operational mode $m_i$ (which holds trivially in the base case and in uniform-rate fallback splitting):
+   $$P_{\text{LP}, i} = 2 \cdot n_{c,i} \cdot P_{D, m_i} = N_{\text{plugs}, i} \cdot P_{D, m_i}$$
+
+   **Parameters:**
+   - $i$: index of an accepted lightpath request.
+   - $n_{c,i}$: number of aggregated parallel optical sub-channels (`channel_aggregated`) serving lightpath $i$ ($n_{c,i} = 1$ in the **base** case; $n_{c,i} \ge 1$ in the **fallback** case, e.g., $n_{c,i} = 2$ when a `400G` request splits into $2 \times 200\text{G}$, or $n_{c,i} = 4$ for $4 \times 100\text{G}$).
+   - $j \in \{1, \dots, n_{c,i}\}$: index of an individual optical sub-channel belonging to lightpath $i$.
+   - $N_{\text{plugs}, i}$: total number of pluggable transceiver modules required by lightpath $i$ (`2` modules per sub-channel: one at `src`, one at `dst`).
+   - $m_{i,j}$ (or $m_i$): operational mode selected for sub-channel $j$ (or shared across lightpath $i$).
+   - $P_{D, m_{i,j}}$ (or $P_{D, m_i}$): single-module maximum electrical power dissipation (in $\text{W}$) of mode $m_{i,j}$ from the datasheet.
+   - $P_{\text{LP}, i}$: total E2E electrical power (in $\text{W}$) drawn by all pluggable transceivers of lightpath $i$.
+
+2. ***Network-Wide Power, Energy, Pluggable Inventory, and Energy per Bit ($e_{\text{bit}}$)***:
+
+   - **Single-lightpath intuition:** Suppose a single `400G` lightpath $i$ (`400G-E-65`, $n_{c,i} = 1$, $P_{\text{LP}, i} = 45.4\text{ W}$, bit-rate $b_i = 400\text{ Gbps}$) stays active over $\Delta t = 20\text{ s}$. It consumes energy $\Delta E = P_{\text{LP}, i} \cdot \Delta t = 45.4 \cdot 20 = 908\text{ J}$ and transmits $\Delta D = b_i \cdot \Delta t = 400 \cdot 20 = 8{,}000\text{ Gbit}$. Its time-averaged power and throughput over $\Delta t$ are $\bar{P}_{\text{trx}} = 908 / 20 = 45.4\text{ W}$ and $\bar{B}_{\text{trx}} = 8{,}000 / 20 = 400\text{ Gbps}$, giving an **energy per bit** (specific power consumption, lower is better) of $e_{\text{bit}} = \Delta E / \Delta D = \bar{P}_{\text{trx}} / \bar{B}_{\text{trx}} = 45.4 / 400 = 0.1135\text{ W/Gbps}$ (note $1\text{ W/Gbps} = 1\text{ nJ/bit}$; we stick with `W/Gbps`).
+   - **Co-existing lightpaths over an evaluation window $[t_0, t_1]$:** Because multiple lightpaths co-exist, arrive, and depart asynchronously in continuous virtual time, we integrate the live network state over piecewise-constant inter-event intervals strictly clipped to $[t_0, t_1]$ (so lightpaths provisioned before $t_0$ that remain active after $t_0$ are included during $[t_0, \min(t_{\text{end}}, t_1)]$, and lightpaths still active at $t_1$ are clipped at $t_1$).
+
+   At any virtual time $t$, let $A(t)$ denote the set of currently active lightpaths:
+   $$N_{\text{plugs}}(t) = \sum_{i \in A(t)} N_{\text{plugs}, i}, \qquad P_{\text{trx}}(t) = \sum_{i \in A(t)} P_{\text{LP}, i}, \qquad B_{\text{trx}}(t) = \sum_{i \in A(t)} b_i$$
+   Partitioning $[t_0, t_1]$ at every provision/teardown event inside the window into $M$ sub-intervals $[\tau_{r-1}, \tau_r]$ of duration $\Delta t_r = \tau_r - \tau_{r-1}$ ($r = 1, \dots, M$, with $t_0 = \tau_0 < \tau_1 < \dots < \tau_M = t_1$ and window length $W = t_1 - t_0 = \sum_{r=1}^{M} \Delta t_r$):
+   $$E_{\text{trx}} = \int_{t_0}^{t_1} P_{\text{trx}}(t)\,dt = \sum_{r=1}^{M} P_{\text{trx}, r} \cdot \Delta t_r, \qquad D_{\text{tx}} = \int_{t_0}^{t_1} B_{\text{trx}}(t)\,dt = \sum_{r=1}^{M} B_{\text{trx}, r} \cdot \Delta t_r$$
+   $$\bar{P}_{\text{trx}} = \frac{E_{\text{trx}}}{W}, \qquad \bar{B}_{\text{trx}} = \frac{D_{\text{tx}}}{W}, \qquad \bar{N}_{\text{plugs}} = \frac{1}{W}\sum_{r=1}^{M} N_{\text{plugs}, r} \cdot \Delta t_r$$
+   $$e_{\text{bit}} = \frac{E_{\text{trx}}}{D_{\text{tx}}} = \frac{\bar{P}_{\text{trx}}}{\bar{B}_{\text{trx}}} \quad (D_{\text{tx}} > 0)$$
+   $$P_{\text{trx, peak}} = \max_{1 \le r \le M} P_{\text{trx}, r}, \qquad N_{\text{plugs, peak}} = \max_{1 \le r \le M} N_{\text{plugs}, r}$$
+
+   **Parameters:**
+   - $A(t)$: set of active lightpaths at virtual time $t$.
+   - $b_i$: delivered bit-rate (in $\text{Gbps}$) of active lightpath $i$ ($b_i = \sum_{j=1}^{n_{c,i}} b_{i,j}$, equal to the provisioned request bit-rate in both base and fallback cases).
+   - $N_{\text{plugs}}(t)$, $P_{\text{trx}}(t)$, $B_{\text{trx}}(t)$: instantaneous active pluggable count, total active transceiver power (in $\text{W}$), and total active network throughput (in $\text{Gbps}$) at virtual time $t$.
+   - $[t_0, t_1]$ and $W = t_1 - t_0$: start time, end time, and total virtual-time duration (in $\text{s}$) of the measurement window (`[0, t_0]` for the transient summary; `[t_0, t_1]` for intermediate and final steady-state Erlang results).
+   - $M$, $[\tau_{r-1}, \tau_r]$, $\Delta t_r$: number of inter-event sub-intervals in $[t_0, t_1]$, the $r$-th sub-interval boundaries, and its duration $\Delta t_r = \tau_r - \tau_{r-1}$ (in $\text{s}$), during which active state $(N_{\text{plugs}, r}, P_{\text{trx}, r}, B_{\text{trx}, r})$ is constant.
+   - $E_{\text{trx}}$: total electrical energy consumed by active transceivers over $[t_0, t_1]$ (in $\text{J} = \text{W}\cdot\text{s}$).
+   - $D_{\text{tx}}$: total data volume transmitted over $[t_0, t_1]$ (in $\text{Gbit}$).
+   - $\bar{P}_{\text{trx}}$, $\bar{B}_{\text{trx}}$, $\bar{N}_{\text{plugs}}$: time-averaged active transceiver power (in $\text{W}$), time-averaged active throughput (in $\text{Gbps}$), and time-averaged active pluggable count over $[t_0, t_1]$.
+   - $e_{\text{bit}}$: energy per bit / specific power consumption (in $\text{W/Gbps}$, equivalent to $\text{nJ/bit}$; lower is better).
+   - $P_{\text{trx, peak}}$, $N_{\text{plugs, peak}}$: peak simultaneous transceiver power (in $\text{W}$) and peak simultaneous active pluggables observed during $[t_0, t_1]$.
+
+3. ***Spectrum Resource Metrics Alongside Power — Base & Fallback Cases***:
+
+   For an active lightpath $i$ with $n_{c,i}$ optical sub-channels, the total link-FSUs (`FSU·hops`) locked across the network is:
+   $$u_i = \sum_{j=1}^{n_{c,i}} s_{i,j} \cdot h_{i,j}$$
+   *(In the **base** case $n_{c,i} = 1$, this reduces to $u_i = s_i \cdot h_i$; in the **fallback** case $n_{c,i} \ge 1$, it sums across all split sub-paths even when sub-paths have different hop counts.)*
+
+   At virtual time $t$, total occupied link-FSUs across the network and its exact time average over $[t_0, t_1]$ are:
+   $$U(t) = \sum_{i \in A(t)} u_i, \qquad \bar{U} = \frac{1}{W}\int_{t_0}^{t_1} U(t)\,dt = \frac{1}{W}\sum_{r=1}^{M} U_r \cdot \Delta t_r$$
+   Dividing by total network FSU capacity gives time-averaged FSU occupancy ($\bar{\rho}_{\text{FSU}}$), and normalizing by time-averaged active throughput gives spectrum cost per delivered Gbps ($\eta_{\text{hop}}$, lower is better):
+   $$\bar{\rho}_{\text{FSU}} = \frac{\bar{U}}{F_{\text{total}}} \times 100\%, \qquad F_{\text{total}} = L_{\text{fibers}} \cdot S = 82 \cdot 384 = 31{,}488$$
+   $$\eta_{\text{hop}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
+   For example, over $h = 3$ hops, a **base** `400G` lightpath (`400G-E-65`, $n_c = 1$, $s = 6$ FSUs/hop, $u = 18$) gives $\eta_{\text{hop}} = 18 / 400 = 0.045\text{ FSU}\cdot\text{hops/Gbps}$, whereas a **base** `100G` lightpath (`100G-O-31.5`, $n_c = 1$, $s = 3$ FSUs/hop, $u = 9$) or a **fallback** $400\text{G} \to 2 \times 200\text{G}$ lightpath (`200G-E-60`, $n_c = 2$, $s = 6$ FSUs/hop each, $u = 36$) gives $\eta_{\text{hop}} = 9 / 100 = 36 / 400 = 0.090\text{ FSU}\cdot\text{hops/Gbps}$ ($2\times$ higher spectrum cost per delivered Gbps).
+
+   **Parameters:**
+   - $s_{i,j}$ (or $s_i$ when $n_{c,i} = 1$): number of contiguous FSUs per hop allocated to sub-channel $j$ of lightpath $i$ ($s \in \{3, 6\}$ for `FS_Ciena_QDD-ZRP-400G`).
+   - $h_{i,j}$ (or $h_i$ when $n_{c,i} = 1$): number of fiber hops traversed by sub-channel $j$ of lightpath $i$.
+   - $u_i$: total link-FSUs (`FSU·hops`) consumed by lightpath $i$ across all of its sub-channels and hops.
+   - $U(t)$, $U_r$, $\bar{U}$: instantaneous occupied link-FSUs at time $t$, constant value on sub-interval $r$, and time-averaged occupied link-FSUs over $[t_0, t_1]$.
+   - $L_{\text{fibers}} = 82$: total `optical-line` fibers in the COST 266 topology ($41$ bundles $\times\, 2$ parallel fibers).
+   - $S = 384$: C-band FSUs per fiber (at $12.5\text{ GHz}$ per FSU).
+   - $F_{\text{total}} = 31{,}488$: total network FSU capacity across all fibers.
+   - $\bar{\rho}_{\text{FSU}}$: time-averaged network-wide FSU occupancy percentage ($0\% \le \bar{\rho}_{\text{FSU}} \le 100\%$).
+   - $\eta_{\text{hop}}$: spectrum cost per delivered Gbps (in $\text{FSU}\cdot\text{hops/Gbps}$; lower is better).
+
+   **Example Simulation Output (`100G`, `load = 2250` Erlangs):**
+
+   Intermediate checkpoint log (every `1000` steady-state requests) and final per-Erlang JSON record extended with the physical resource, power, and spectrum metrics above:
+
+   ```text
+   [64000] successful_requests=63621, blocked_requests_path=0, blocked_requests_spectrum=379, blocking_probability=0.005922, ci=0.1004, avg_plugs=4473.56, peak_plugs=4728, avg_power_w=83208.22, peak_power_w=87940.80, e_bit_w_per_gbps=0.372000, fsu_occupancy_pct=78.2523, eta_hop=0.110159
+   ```
+
+   ```json
+   {
+       "bitrate": "100G",
+       "load": 2250,
+       "transient_requests": 4424,
+       "steady_requests": 64112,
+       "successful_requests": 63730,
+       "blocked_requests": 382,
+       "blocked_due_to_path": 0,
+       "blocked_due_to_spectrum": 382,
+       "blocking_probability": 0.005958,
+       "relative_ci": 0.099983,
+       "steady_window_s": 1710.40,
+       "resources_and_power": {
+           "avg_pluggables": 4473.70,
+           "peak_pluggables": 4728,
+           "total_energy_j": 142323786.53,
+           "total_data_gbit": 382590824.00,
+           "avg_power_w": 83210.82,
+           "peak_power_w": 87940.80,
+           "avg_throughput_gbps": 223685.00,
+           "energy_per_bit_w_per_gbps": 0.372000
+       },
+       "spectrum": {
+           "avg_occupied_fsu_hops": 24640.86,
+           "avg_fsu_occupancy_pct": 78.2548,
+           "spectrum_cost_fsu_hops_per_gbps": 0.110159
+       }
+   }
+   ```
 
 #### Algorithm [simulation]
 

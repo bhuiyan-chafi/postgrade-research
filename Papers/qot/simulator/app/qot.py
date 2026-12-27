@@ -20,7 +20,18 @@ from gnpy.topology.request import (
 )
 
 from . import db
-from .enums import multiplexer_types, span_target_length, default_edfa_variety, default_fiber_variety, fiber_loss_coef, f_min as grid_f_min, f_max as grid_f_max, min_slot_granularity, band
+from .enums import (
+    TRANSCEIVER_MODE_POWER_W,
+    multiplexer_types,
+    span_target_length,
+    default_edfa_variety,
+    default_fiber_variety,
+    fiber_loss_coef,
+    f_min as grid_f_min,
+    f_max as grid_f_max,
+    min_slot_granularity,
+    band,
+)
 logger = logging.getLogger("qot.py")
 logging.getLogger("gnpy.topology.request").setLevel(logging.WARNING)
 
@@ -550,6 +561,9 @@ def _evaluate_single_path_gnpy(
         "roll_off": cand_roll_off,
         "min_osnr": cand_min_osnr,
         "propagated_nch": propagated_nch,
+        "power_max_w": float(
+            TRANSCEIVER_MODE_POWER_W.get(trx_type, {}).get(cand_format, 0.0)
+        ),
     }
 
     if log_result:
@@ -850,6 +864,9 @@ def quality_of_transmission(
             propagated_nch = last_mode_meta["propagated_nch"]
 
             required_transceivers = 1
+            module_power_w = round(float(last_mode_meta.get("power_max_w", 0.0)), 2)
+            pluggable_count = 2
+            lightpath_power_w = round(2 * module_power_w, 2)
             signal_bw = selected_baud_rate * (1.0 + selected_roll_off)
             m_slots = cand_m_slots
             effective_spacing_ghz = cand_spacing / 1e9
@@ -876,7 +893,8 @@ def quality_of_transmission(
                     "signal_bandwidth_ghz": round(signal_bw / 1e9, 2),
                     "min_required_osnr_db": round(selected_min_osnr, 2),
                     "system_margin_db": round(sys_margin, 2),
-                    "required_gsnr_threshold_db": round(required_threshold, 2)
+                    "required_gsnr_threshold_db": round(required_threshold, 2),
+                    "module_power_w": module_power_w,
                 },
                 "spectrum_allocation": {
                     "optical_band": band.upper(),
@@ -894,6 +912,8 @@ def quality_of_transmission(
                     "final_osnr_ase_01nm_db": round(final_osnr_01nm, 2),
                     "snr_margin_db": round(snr_margin, 2),
                     "required_transceivers": required_transceivers,
+                    "pluggable_count": pluggable_count,
+                    "lightpath_power_w": lightpath_power_w,
                     "chromatic_dispersion_ps_per_nm": round(chromatic_dispersion, 2),
                     "pmd_ps": round(pmd, 2),
                     "latency_ms": round(latency, 3),
@@ -931,12 +951,14 @@ def quality_of_transmission(
         #     result["is_feasible"],
         # )
         logger.info(
-            "Results: OSNR=%.2f dB, GSNR=%.2f dB (Req=%.2f dB, Margin=%+.2f dB), Trx=%d | CD=%.1f ps/nm, PMD=%.2f ps, Latency=%.3f ms",
+            "Results: OSNR=%.2f dB, GSNR=%.2f dB (Req=%.2f dB, Margin=%+.2f dB), Trx=%d, Plugs=%d, Power=%.2f W | CD=%.1f ps/nm, PMD=%.2f ps, Latency=%.3f ms",
             result["metrics"]["final_osnr_ase_01nm_db"],
             result["metrics"]["final_gsnr_01nm_db"],
             result["selected_mode"]["required_gsnr_threshold_db"],
             result["metrics"]["snr_margin_db"],
             result["metrics"]["required_transceivers"],
+            result["metrics"]["pluggable_count"],
+            result["metrics"]["lightpath_power_w"],
             result["metrics"]["chromatic_dispersion_ps_per_nm"],
             result["metrics"]["pmd_ps"],
             result["metrics"]["latency_ms"],
