@@ -238,6 +238,19 @@ def api_provision():
         if sim_status == "FAILED":
             failed_uuid = db.record_failed_lightpath(src, dst, bitrate_gbps)
 
+        resources_summary = None
+        if sim_status == "SUCCESS" and sa_result:
+            lp_power_w = float(sa_result["lightpath_power_w"])
+            lp_fsu_hops = int(sa_result["occupied_fsu_hops"])
+            resources_summary = {
+                "pluggable_count": int(sa_result["pluggable_count"]),
+                "lightpath_power_w": lp_power_w,
+                "occupied_fsu_hops": lp_fsu_hops,
+                "delivered_bitrate_gbps": float(bitrate_gbps),
+                "energy_per_bit_w_per_gbps": round(lp_power_w / bitrate_gbps, 6),
+                "spectrum_cost_fsu_hops_per_gbps": round(lp_fsu_hops / bitrate_gbps, 6),
+            }
+
         simulation_payload = {
             "status": sim_status,
             "blocking_reason": blocking_reason,
@@ -262,7 +275,8 @@ def api_provision():
                 for p in selected_paths
             ],
             "qot": qot_data,
-            "spectrum_assignment": sa_result
+            "spectrum_assignment": sa_result,
+            "resources": resources_summary,
         }
 
         return jsonify(simulation_payload)

@@ -36,14 +36,14 @@ nodes = [
 # the granularity of bit-rates
 bit_rates = [100, 200, 400]
 bit_rate_percentage = {
-    "100": 100,
-    "200": 0,
-    "400": 0
+    "100": 25,
+    "200": 25,
+    "400": 50
 }
 # the simulator script will set this load across and then start simulation
 transient_phase_duration = 120  # seconds
 initial_holding_time = 60  # seconds
-ci_threshold = 0.1  # 10% relative CI threshold
+ci_threshold = 0.05  # 5% relative CI threshold
 z = 1.96       # 95% confidence level
-# because we have 2x parallel links, following the icton paper
-erlangs = [1500, 1300, 1100, 900, 700, 500]
+# 4x load with 2x parallel link following ICTON paper
+erlangs = [3000, 2600, 2200, 1800, 1400, 1000]

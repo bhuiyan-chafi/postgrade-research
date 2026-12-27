@@ -87,7 +87,7 @@ def log_cache_stats(erlang: Any) -> Dict[str, Any]:
     return _api.post_json("/api/cache/stats", {"erlang": erlang})
 
 
-def reset_topology() -> None:
+def reset_topology() -> Dict[str, Any]:
     from app import db, enums
 
     full_bitmap = (1 << enums.slots) - 1
@@ -95,7 +95,7 @@ def reset_topology() -> None:
         cur.execute("TRUNCATE TABLE media_channels RESTART IDENTITY CASCADE;")
         cur.execute("UPDATE links SET bitmap = %s;", (full_bitmap,))
 
-    refresh_app_graph_cache()
+    return refresh_app_graph_cache()
 
 
 def provision_lightpath(
@@ -129,10 +129,115 @@ def _resolve_active_bitrates() -> tuple[list[Any], list[float], str]:
     return active_rates, active_weights, bitrate_label
 
 
+def _new_window_acc() -> Dict[str, Any]:
+    return {
+        "energy_j": 0.0,
+        "data_gbit": 0.0,
+        "plug_s": 0.0,
+        "fsu_hop_s": 0.0,
+        "peak_plugs": 0,
+        "peak_power_w": 0.0,
+    }
+
+
+def _advance_integrator(
+    prev_t: float,
+    new_t: float,
+    t0: float,
+    active_plugs: int,
+    active_power_w: float,
+    active_bitrate_gbps: float,
+    active_fsu_hops: int,
+    trans_acc: Dict[str, Any],
+    steady_acc: Dict[str, Any],
+) -> None:
+    if new_t <= prev_t:
+        return
+    if prev_t < t0:
+        seg_end = min(new_t, t0)
+        dt_trans = seg_end - prev_t
+        if dt_trans > 0.0:
+            trans_acc["energy_j"] += active_power_w * dt_trans
+            trans_acc["data_gbit"] += active_bitrate_gbps * dt_trans
+            trans_acc["plug_s"] += active_plugs * dt_trans
+            trans_acc["fsu_hop_s"] += active_fsu_hops * dt_trans
+            if active_plugs > trans_acc["peak_plugs"]:
+                trans_acc["peak_plugs"] = active_plugs
+            if active_power_w > trans_acc["peak_power_w"]:
+                trans_acc["peak_power_w"] = active_power_w
+    if new_t > t0:
+        seg_start = max(prev_t, t0)
+        dt_steady = new_t - seg_start
+        if dt_steady > 0.0:
+            steady_acc["energy_j"] += active_power_w * dt_steady
+            steady_acc["data_gbit"] += active_bitrate_gbps * dt_steady
+            steady_acc["plug_s"] += active_plugs * dt_steady
+            steady_acc["fsu_hop_s"] += active_fsu_hops * dt_steady
+            if active_plugs > steady_acc["peak_plugs"]:
+                steady_acc["peak_plugs"] = active_plugs
+            if active_power_w > steady_acc["peak_power_w"]:
+                steady_acc["peak_power_w"] = active_power_w
+
+
+def _summarize_window(
+    acc: Dict[str, Any],
+    window_s: float,
+    total_network_fsus: int,
+) -> Dict[str, Any]:
+    energy_j = acc["energy_j"]
+    data_gbit = acc["data_gbit"]
+    plug_s = acc["plug_s"]
+    fsu_hop_s = acc["fsu_hop_s"]
+
+    if window_s > 0.0:
+        avg_plugs = plug_s / window_s
+        avg_power_w = energy_j / window_s
+        avg_throughput_gbps = data_gbit / window_s
+        avg_fsu_hops = fsu_hop_s / window_s
+    else:
+        avg_plugs = 0.0
+        avg_power_w = 0.0
+        avg_throughput_gbps = 0.0
+        avg_fsu_hops = 0.0
+
+    e_bit = (energy_j / data_gbit) if data_gbit > 0.0 else 0.0
+    eta_hop = (fsu_hop_s / data_gbit) if data_gbit > 0.0 else 0.0
+    fsu_occ_pct = (
+        (avg_fsu_hops / total_network_fsus) * 100.0
+        if total_network_fsus > 0
+        else 0.0
+    )
+
+    return {
+        "window_s": round(window_s, 2),
+        "resources_and_power": {
+            "avg_pluggables": round(avg_plugs, 2),
+            "peak_pluggables": int(acc["peak_plugs"]),
+            "total_energy_j": round(energy_j, 2),
+            "total_data_gbit": round(data_gbit, 2),
+            "avg_power_w": round(avg_power_w, 2),
+            "peak_power_w": round(acc["peak_power_w"], 2),
+            "avg_throughput_gbps": round(avg_throughput_gbps, 2),
+            "energy_per_bit_w_per_gbps": round(e_bit, 6),
+        },
+        "spectrum": {
+            "avg_occupied_fsu_hops": round(avg_fsu_hops, 2),
+            "avg_fsu_occupancy_pct": round(fsu_occ_pct, 4),
+            "spectrum_cost_fsu_hops_per_gbps": round(eta_hop, 6),
+        },
+    }
+
+
 def run_erlang_simulation(
     erlang: float,
     output_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
+    from app import enums
+
+    graph_info = refresh_app_graph_cache()
+    num_fibers = int(graph_info.get("edges") or 82)
+    total_network_fsus = num_fibers * int(enums.slots)
+
     holding_time = float(parameters.initial_holding_time)
     arrival_rate = float(erlang) / holding_time
     holding_rate = 1.0 / holding_time
@@ -144,7 +249,15 @@ def run_erlang_simulation(
     min_steady_requests = int(getattr(parameters, "min_requests", 1000))
 
     virtual_time = 0.0
-    active_heap: list[tuple[float, str]] = []
+    prev_time = 0.0
+    active_heap: list[tuple[float, str, int, float, float, int]] = []
+    active_plugs = 0
+    active_power_w = 0.0
+    active_bitrate_gbps = 0.0
+    active_fsu_hops = 0
+    trans_acc = _new_window_acc()
+    steady_acc = _new_window_acc()
+
     transient_requests = 0
     transient_provisioned = 0
     transient_blocked_path = 0
@@ -158,11 +271,62 @@ def run_erlang_simulation(
     rel_ci: Optional[float] = None
 
     while True:
-        virtual_time += random.expovariate(arrival_rate)
+        arrival_time = virtual_time + random.expovariate(arrival_rate)
 
-        while active_heap and active_heap[0][0] <= virtual_time:
-            _, ch_uuid = heapq.heappop(active_heap)
+        while active_heap and active_heap[0][0] <= arrival_time:
+            (
+                end_time,
+                ch_uuid,
+                lp_plugs,
+                lp_power_w,
+                lp_bitrate_gbps,
+                lp_fsu_hops,
+            ) = heapq.heappop(active_heap)
+            _advance_integrator(
+                prev_time,
+                end_time,
+                transient_duration,
+                active_plugs,
+                active_power_w,
+                active_bitrate_gbps,
+                active_fsu_hops,
+                trans_acc,
+                steady_acc,
+            )
+            prev_time = end_time
             teardown_lightpath(ch_uuid)
+            if active_heap:
+                active_plugs = max(0, active_plugs - lp_plugs)
+                active_power_w = max(0.0, round(active_power_w - lp_power_w, 6))
+                active_bitrate_gbps = max(
+                    0.0, round(active_bitrate_gbps - lp_bitrate_gbps, 6)
+                )
+                active_fsu_hops = max(0, active_fsu_hops - lp_fsu_hops)
+            else:
+                active_plugs = 0
+                active_power_w = 0.0
+                active_bitrate_gbps = 0.0
+                active_fsu_hops = 0
+
+        _advance_integrator(
+            prev_time,
+            arrival_time,
+            transient_duration,
+            active_plugs,
+            active_power_w,
+            active_bitrate_gbps,
+            active_fsu_hops,
+            trans_acc,
+            steady_acc,
+        )
+        virtual_time = arrival_time
+        prev_time = arrival_time
+
+        if not transient_done and virtual_time >= transient_duration:
+            if active_plugs > steady_acc["peak_plugs"]:
+                steady_acc["peak_plugs"] = active_plugs
+            if active_power_w > steady_acc["peak_power_w"]:
+                steady_acc["peak_power_w"] = active_power_w
 
         src, dst = random.sample(nodes, 2)
         if len(bit_rates) == 1:
@@ -173,9 +337,44 @@ def run_erlang_simulation(
         res = provision_lightpath(src, dst, bitrate)
 
         if res.get("status") == "SUCCESS":
-            ch_uuid = res["spectrum_assignment"]["channel_uuid"]
+            sa = res["spectrum_assignment"]
+            resources = res.get("resources") or {}
+            ch_uuid = sa["channel_uuid"]
+            lp_plugs = int(
+                sa.get("pluggable_count", resources.get("pluggable_count", 2))
+            )
+            lp_power_w = float(
+                sa.get("lightpath_power_w", resources.get("lightpath_power_w", 0.0))
+            )
+            lp_fsu_hops = int(
+                sa.get("occupied_fsu_hops", resources.get("occupied_fsu_hops", 0))
+            )
+            lp_bitrate_gbps = float(
+                (res.get("demand") or {}).get("requested_bitrate_gbps", bitrate)
+            )
             duration = random.expovariate(holding_rate)
-            heapq.heappush(active_heap, (virtual_time + duration, ch_uuid))
+            heapq.heappush(
+                active_heap,
+                (
+                    virtual_time + duration,
+                    ch_uuid,
+                    lp_plugs,
+                    lp_power_w,
+                    lp_bitrate_gbps,
+                    lp_fsu_hops,
+                ),
+            )
+            active_plugs += lp_plugs
+            active_power_w = round(active_power_w + lp_power_w, 6)
+            active_bitrate_gbps = round(active_bitrate_gbps + lp_bitrate_gbps, 6)
+            active_fsu_hops += lp_fsu_hops
+            target_acc = (
+                trans_acc if virtual_time < transient_duration else steady_acc
+            )
+            if active_plugs > target_acc["peak_plugs"]:
+                target_acc["peak_plugs"] = active_plugs
+            if active_power_w > target_acc["peak_power_w"]:
+                target_acc["peak_power_w"] = active_power_w
 
         if virtual_time < transient_duration:
             transient_requests += 1
@@ -190,10 +389,22 @@ def run_erlang_simulation(
         if not transient_done:
             transient_done = True
             if output_path is not None:
+                trans_summary = _summarize_window(
+                    trans_acc,
+                    min(virtual_time, transient_duration),
+                    total_network_fsus,
+                )
+                trans_rp = trans_summary["resources_and_power"]
+                trans_sp = trans_summary["spectrum"]
                 with open(output_path, "a", encoding="utf-8") as f:
                     f.write(
                         f"total_requests={transient_requests}, successful_requests={transient_provisioned}, "
-                        f"blocked_requests_path={transient_blocked_path}, blocked_requests_spectrum={transient_blocked_spectrum}\n\n"
+                        f"blocked_requests_path={transient_blocked_path}, blocked_requests_spectrum={transient_blocked_spectrum}, "
+                        f"avg_plugs={trans_rp['avg_pluggables']:.2f}, peak_plugs={trans_rp['peak_pluggables']}, "
+                        f"avg_power_w={trans_rp['avg_power_w']:.2f}, peak_power_w={trans_rp['peak_power_w']:.2f}, "
+                        f"e_bit_w_per_gbps={trans_rp['energy_per_bit_w_per_gbps']:.6f}, "
+                        f"fsu_occupancy_pct={trans_sp['avg_fsu_occupancy_pct']:.4f}, "
+                        f"eta_hop={trans_sp['spectrum_cost_fsu_hops_per_gbps']:.6f}\n\n"
                     )
 
         steady_requests += 1
@@ -215,18 +426,38 @@ def run_erlang_simulation(
         if steady_requests % 1000 == 0 and output_path is not None:
             stage_bp = failed / steady_requests
             ci_str = f"{rel_ci:.4f}" if rel_ci is not None else "N/A"
+            stage_summary = _summarize_window(
+                steady_acc,
+                max(0.0, virtual_time - transient_duration),
+                total_network_fsus,
+            )
+            stage_rp = stage_summary["resources_and_power"]
+            stage_sp = stage_summary["spectrum"]
             with open(output_path, "a", encoding="utf-8") as f:
                 f.write(
                     f"[{steady_requests}] successful_requests={provisioned}, "
                     f"blocked_requests_path={blocked_due_to_path}, "
                     f"blocked_requests_spectrum={blocked_due_to_spectrum}, "
-                    f"blocking_probability={stage_bp:.6f}, ci={ci_str}\n"
+                    f"blocking_probability={stage_bp:.6f}, ci={ci_str}, "
+                    f"avg_plugs={stage_rp['avg_pluggables']:.2f}, peak_plugs={stage_rp['peak_pluggables']}, "
+                    f"avg_power_w={stage_rp['avg_power_w']:.2f}, peak_power_w={stage_rp['peak_power_w']:.2f}, "
+                    f"e_bit_w_per_gbps={stage_rp['energy_per_bit_w_per_gbps']:.6f}, "
+                    f"fsu_occupancy_pct={stage_sp['avg_fsu_occupancy_pct']:.4f}, "
+                    f"eta_hop={stage_sp['spectrum_cost_fsu_hops_per_gbps']:.6f}\n"
                 )
 
         if steady_requests >= min_steady_requests and rel_ci is not None and rel_ci <= ci_threshold:
             break
 
     blocking_prob = round(failed / steady_requests, 6) if steady_requests > 0 else 0.0
+    transient_window_s = min(virtual_time, transient_duration)
+    steady_window_s = max(0.0, virtual_time - transient_duration)
+    transient_metrics = _summarize_window(
+        trans_acc, transient_window_s, total_network_fsus
+    )
+    steady_metrics = _summarize_window(
+        steady_acc, steady_window_s, total_network_fsus
+    )
 
     return {
         "erlang": erlang,
@@ -239,6 +470,10 @@ def run_erlang_simulation(
         "blocked_due_to_spectrum": blocked_due_to_spectrum,
         "blocking_probability": blocking_prob,
         "relative_ci": round(rel_ci, 6) if rel_ci is not None else None,
+        "steady_window_s": steady_metrics["window_s"],
+        "resources_and_power": steady_metrics["resources_and_power"],
+        "spectrum": steady_metrics["spectrum"],
+        "transient_metrics": transient_metrics,
     }
 
 
@@ -271,6 +506,9 @@ def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
         "blocked_due_to_spectrum": stats["blocked_due_to_spectrum"],
         "blocking_probability": stats["blocking_probability"],
         "relative_ci": stats["relative_ci"],
+        "steady_window_s": stats["steady_window_s"],
+        "resources_and_power": stats["resources_and_power"],
+        "spectrum": stats["spectrum"],
     }
     with open(output_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, indent=4) + "\n\n")

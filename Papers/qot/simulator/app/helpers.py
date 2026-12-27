@@ -784,7 +784,9 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
             "source": parts[0],
             "destination": parts[-1],
             "path": parts,
+            "hop_count": len(hops),
             "slots": m_slots,
+            "fsu_hops": m_slots * len(hops),
             "starting_index": starting_index,
             "bandwidth_ghz": bandwidth_ghz,
             "central_frequency": central_freq_thz,
@@ -797,6 +799,10 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
     k = len(selected_paths)
     total_slots = k * m_slots
     total_bandwidth_ghz = round((total_slots * min_slot_granularity) / 1e9, 2)
+    hops_count = len(selected_paths[0]["hops"])
+    occupied_fsu_hops = m_slots * hops_count
+    pluggable_count = int(qot_data["metrics"]["pluggable_count"])
+    lightpath_power_w = float(qot_data["metrics"]["lightpath_power_w"])
     channel_name = f"LP-{src_node}-{dst_node}-{int(requested_bitrate_gbps)}G-{uuid.uuid4().hex[:6]}"
 
     channel_data = {
@@ -824,12 +830,24 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
             f"{edge_data['dst_device']}:{edge_data['dst_port']}",
         )
         link_hash_map[l_key] = new_bitmap
+    logger.info(
+        "Allocated %s: paths=%d, slots=%d, fsu_hops=%d, plugs=%d, power_w=%.2f",
+        channel_name,
+        k,
+        total_slots,
+        occupied_fsu_hops,
+        pluggable_count,
+        lightpath_power_w,
+    )
     return {
         "allocated": True,
         "channel_uuid": channel_uuid,
         "name": channel_name,
         "total_slots": total_slots,
         "total_bandwidth_ghz": total_bandwidth_ghz,
+        "occupied_fsu_hops": occupied_fsu_hops,
+        "pluggable_count": pluggable_count,
+        "lightpath_power_w": lightpath_power_w,
         "paths": path_records,
     }
 

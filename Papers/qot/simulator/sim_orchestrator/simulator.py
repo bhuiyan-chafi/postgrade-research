@@ -49,13 +49,19 @@ def main() -> None:
             )
             write_erlang_result(output_path, stats)
             log_cache_stats(erlang)
+            rp = stats["resources_and_power"]
+            sp = stats["spectrum"]
             logger.info(
-                "Erlang %s: provisioned=%d, failed=%d, blocking_prob=%.4f, ci=%s",
+                "Erlang %s: provisioned=%d, failed=%d, blocking_prob=%.4f, ci=%s, avg_plugs=%.2f, avg_power_w=%.2f, e_bit=%.6f, fsu_occ=%.4f%%",
                 erlang,
                 stats["provisioned"],
                 stats["failed"],
                 stats["blocking_probability"],
                 stats["relative_ci"],
+                rp["avg_pluggables"],
+                rp["avg_power_w"],
+                rp["energy_per_bit_w_per_gbps"],
+                sp["avg_fsu_occupancy_pct"],
             )
             if idx < len(parameters.erlangs) - 1:
                 reset_topology()
