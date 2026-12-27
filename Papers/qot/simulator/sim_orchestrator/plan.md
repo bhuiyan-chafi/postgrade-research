@@ -53,72 +53,207 @@ But most of the time was consumed by rebuilding/redesigning the GNPy network and
 
 The algorithm will be explained for 3 different cases. The first case is:
 
-### Base Case
+### Fallback Case (Adaptive Multi-Path Fallback)
 
-In this case we will take the most straight forward approach. The simulation will start with a command:
+In this case we support adaptive lower-bitrate multi-path fallback while eliminating the Cartesian `itertools.product` OOM blowup and pre-built tier lists. The simulation starts with:
 
 ```bash
 nohup python sim_orchestrator/simulator.py --output=my_run.txt > /dev/null 2>&1 &
 ```
 
-1. The simulator will randomly generate (src, dst, and bitrate) based on the configuration specified in @parameters.py.
-2. It will run for the specific transient phase and then we will start the counting the parameters.
+1. The simulator randomly generates `(src, dst, bitrate)` based on the configuration in @parameters.py.
+2. It runs for the specified transient phase and then starts counting steady-state metrics.
 
 #### Algorithm [single request]
 
-The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
+The request picks `(src, dst, bitrate)`, e.g. `(london, milan, 400)`:
 
-1. The request then goes to @routes.py#171 and in @routes.py#193 we start the path computation.
-2. Following the path computation we reach @helpers.py#635 where we have to perform QoT now. To perform the QoT we need the `transceiver` model, but we have removed them from the database and decided to use it manually from the @parameters.py#4. At this point check `@parameters.py#4` where it is specified how can we retrieve the `transceiver` model. We are assuming all the transceivers are same in this topology.
-3. The QoT evaluation workflow right now is correct and no changes required, except some changes because we modified the workflow. We have to check what is broken and then fix them.
-4. Once the QoT is done we know the following information: starting index, FSUs, bandwidth, central frequently and number of transceivers required for this provision. These results are present in `@helpers.py#546`.
-5. At this point lets imagine a scenario where the QoT result is like this: (london, milan, 400G). It can have several QoT results based on the GSNR calculation and transceiver capabilities. For example:
+1. The request enters `routes.py -> api_provision()` and calls `helpers.path_computation_and_qot()`.
+2. **Why we replaced Cartesian parallel expansion + tier lists:**
+   - Intersected slot counts like `slots: 384` do **not** guarantee that those slots are contiguous.
+   - Enumerating all parallel fiber combinations via `itertools.product(*hops_link_options)` (and storing them in `all_parallel_paths` / `build_tiered_candidate_paths()`) generates $\prod_{c=1}^{C} R_c = R^C$ combinations per candidate node path (e.g., $3^{10} = 59{,}049$ dicts at $R = 3, C = 10$), causing exponential $\mathcal{O}(C \cdot R^C)$ time and memory blowup (OOM crashes).
+   - Instead, we sort the hop-bounded node paths (`shortest_hops + 1`) by distance `(total_length, hops_count, node_path)` into `node_candidates`, drop pre-built tiers completely, and evaluate each candidate linearly using **bitwise matrix reduction + least-loaded row ordering `(length, -free_slots)` + lazy linear column verification**.
+3. **Linear multi-path fallback workflow (`runtime_paths` list):**
+   - Retrieve the fixed transceiver model from `sim_orchestrator/parameters.py` (all topology nodes are ROADMs).
+   - Evaluate candidate operational modes with `mode.bit_rate <= requested_bit_rate` in priority order (highest bit-rate first, then lowest baud rate / OSNR). For a `400G` demand on `FS_Ciena_QDD-ZRP-400G`: `400G-E-65` ($n_c = 1$ path, $k = 6$ FSUs) $\to$ `200G-E-60` ($n_c = 2$ paths, $k = 6$ FSUs each) $\to$ `100G-O-31.5` ($n_c = 4$ paths, $k = 3$ FSUs each). All sub-paths of an accepted demand use the **same** uniform operational mode.
+   - For a candidate mode requiring $n_c = \max(1, \lceil B_{\text{req}} / B_{\text{mode}} \rceil)$ sub-paths (each needing $k$ contiguous FSUs), initialize a **runtime list** `runtime_paths = []` and a temporary per-mode `staged_bitmaps = {}`:
+     - Walk distance-sorted `node_candidates` lazily via `probe_qot_on_node_candidates_for_mode()` (one candidate at a time at `starting_index = 0`):
+       - If a candidate fails probe-QoT, **stop probing remaining longer candidates immediately** for this mode (since `node_candidates` are sorted by non-decreasing distance).
+       - If a candidate passes probe-QoT, repeatedly run `expand_node_to_parallel_for_spectrum_check(..., staged_bitmaps=staged_bitmaps, min_starting_index=min_start)` on that same candidate while `len(runtime_paths) < n_c`:
+         - Inside each hop column $c$, parallel fibers (rows) are sorted by `(length, -free_slots)` (where `free_slots = bitmap.bit_count()` reflects `staged_bitmaps`), **specifically picking the fiber with the most available slots first** — eliminating the need to pre-build tiered parallel candidate lists.
+         - When a contiguous $k$-slot match `(selected_hops, starting_index = s)` is found, verify exact per-frequency QoT at `s` (`_QOT_COMB_CACHE` $\mathcal{O}(1)$ lookup).
+         - If feasible, mask `[s, s + k - 1]` on `selected_hops` in `staged_bitmaps`, reset `min_start = 0` (so parallel fibers on the same candidate at slot `0` are used first), and append the resolved sub-path (already carrying its verified `starting_index` spectrum capability and `path_qot`) to `runtime_paths`.
+         - If actual QoT at `s` fails, set `min_start = s + 1` and retry on the same candidate.
+       - If `Candidate[1]` supplies all $n_c$ sub-paths (via parallel fibers and/or disjoint slot blocks), `len(runtime_paths) == n_c` finishes immediately and `Candidate[2..N]` are never probed.
+       - If `Candidate[1]` supplies only part of the demand (e.g., `1` of `2` or `2` of `4` sub-paths), its resolved sub-paths remain in `runtime_paths` (and masked in `staged_bitmaps`, preventing collisions on shared links) while the loop advances linearly to `Candidate[2]`, `Candidate[3]`, ... to collect the remaining `n_c - len(runtime_paths)` sub-paths — naturally handling `{4}`, `(3,1)`, `(2,2)`, and `(2,1,1)` splits.
+     - Once `len(runtime_paths) == n_c`, every sub-path's fiber hops, contiguous slot block, and QoT feasibility are already known — stop trying lower modes and pass `runtime_paths` directly to `spectrum_assignment()`.
+     - If a mode finishes with `len(runtime_paths) < n_c`, discard `runtime_paths` and `staged_bitmaps`, increment `skipped_for_spectrum` (if $\ge 1$ candidate passed probe-QoT for this mode) or `skipped_for_path` (if `0` candidates passed probe-QoT), and try the next lower-bitrate fallback mode.
+     - If all modes fail, refuse the connection immediately with `blocking_reason = "spectrum"` (if `skipped_for_spectrum > 0`) or `blocking_reason = "path"` (if `skipped_for_spectrum == 0`).
 
-    - 1x transceiver with 75GHz minimum spacing and 6 FSUs
-    - 2x transceiver with 75GHz minimum spacing and 6 FSUs each. In this case we have to provision two lightpaths. And this includes another path computation or at least spectrum check (because we already have the path computed with bottleneck slots).
-    - 4x transceivers with 37.5GHz and 3 FSUs each, which requires 4 lightpaths
-6. This multipath propagation can be handled in so many ways, isnt it? If we have 1x transceivers then we are good to go, but if we have multiple transceivers then we have the following choices:
-    - same ROADM links
-    - same ROADMs but different links (parallel paths)
-    - different ROADM links
-    - also there could be a combination. For example if we need to provision 4x paths, we can put {4, (3,1), (2,2)} right? So, we have to find an algorithmic approach that can handle such cases dynamically.
+   #### Mathematical Formulation & Time Complexity (Staged Multi-Carrier)
 
-    ***Final Approach: `Greedy fill by tier`, we will try same roadm links first, then parallel links then different roadms. The QoT will be then run with different parameters on individual paths. We are also using same operational mode for all the paths, because a lower bitrate operational mode becomes feasible only when higher ones are failed. So, there will be no scenarios where we can mix higher-lower together.***.
-7. ***QoT[not considered in this simulation]***: this is an important point that touches every scenario. We are exposing the workflow here but this is one of the core features. If we see the QoT logs:
+   **Notation:**
+   - $C$: number of **columns** = number of hops along the candidate node path.
+   - $R_c$: number of **rows** (parallel fibers) in column/hop $c \in \{1, \dots, C\}$; let $R = \max_{1 \le c \le C} R_c$.
+   - $S = 384$: total FSUs per fiber bitmap in C-band (indexed $0, 1, \dots, S-1$ from left to right).
+   - $k$: required contiguous FSUs (`m_slots`) for the candidate operational mode (`3` for `100G-O-31.5`, `6` for `200G-E-60` / `400G-E-65`).
+   - $q \in \{1, \dots, n_c\}$: index of the current sub-channel being placed for a candidate mode requiring $n_c = \max(1, \lceil B_{\text{req}} / B_{\text{mode}} \rceil)$ sub-channels.
+   - $B_{r,c}^{(q)} \in \{0,1\}^S$: effective spectrum availability bitmap of fiber (row) $r$ on hop (column) $c$ for sub-channel $q$ (`1` = free, `0` = occupied), reflecting any slots already masked in `staged_bitmaps` by earlier sub-channels $1, \dots, q-1$ of the same candidate mode. Rows in each column $c$ are ordered by `(length, -free_slots)` where `free_slots` is the popcount of $B_{r,c}^{(q)}$.
+   - $s_{\min} \ge 0$: minimum starting slot index to search on the current candidate path (`0` initially; set to `s + 1` if actual QoT at `s` fails, and reset to `0` after staging a feasible sub-channel).
+
+   **Equations (per sub-channel $q$ on a QoT-feasible candidate node path):**
+   1. **Column-wise bitwise `OR`** (per-hop aggregated availability):
+      $$H_c^{(q)} = \bigvee_{r=1}^{R_c} B_{r,c}^{(q)}, \qquad c = 1, \dots, C \tag{1}$$
+      Exact cost: $\sum_{c=1}^{C} (R_c - 1) = C(R - 1)$ bitwise `OR` ops (uniform $R$).
+   2. **Across-column bitwise `AND`** (end-to-end necessary-condition bitmap):
+      $$P^{(q)} = \bigwedge_{c=1}^{C} H_c^{(q)} \tag{2}$$
+      Exact cost: $C - 1$ bitwise `AND` ops. Total reduction cost across (1) and (2):
+      $$N_{\text{reduce}} = C(R - 1) + (C - 1) = R \cdot C - 1 = \mathcal{O}(R \cdot C) \tag{3}$$
+   3. **Sliding-window candidate tuple list $T^{(q)}$** (overlapping step-$1$ windows of width $k$, starting at or after $s_{\min}$):
+      $$T^{(q)} = \left[\, (s, s+1, \dots, s+k-1) \;\middle|\; s_{\min} \le s \le S - k,\; \forall\, j \in \{s, \dots, s+k-1\},\; P^{(q)}[j] = 1 \,\right] \tag{4}$$
+   4. **Lazy linear column verification** for each tuple $t = (s, \dots, s+k-1) \in T^{(q)}$:
+      For each column $c = 1, \dots, C$, linearly search the `(length, -free_slots)`-ordered rows $r = 1, \dots, R_c$ for the first fiber satisfying:
+      $$B_{r,c}^{(q)}[s : s + k] = \underbrace{\texttt{11}\dots\texttt{1}}_{k} \tag{5}$$
+      - If every column $c \in \{1, \dots, C\}$ finds a matching fiber $r_c^*$, return path $(r_1^*, \dots, r_C^*)$ with `starting_index` $= s$ and **exit immediately**.
+      - If any column $c$ has no matching fiber (a cross-fiber phantom block), abort tuple $t$ immediately and advance to the next tuple in $T^{(q)}$.
+
+   **Complexity Comparison:**
+   - **Previous Cartesian expansion (`itertools.product` + tiers):** $\mathcal{O}(C \cdot R^C)$ time and memory (exponential in hop count $C$).
+   - **Bitwise matrix reduction + least-loaded row ordering + `runtime_paths`:** $\mathcal{O}(1)$ parallel path storage, **$\mathcal{O}(n_c \cdot R \cdot C)$** typical time, and **$\mathcal{O}(n_c \cdot S \cdot R \cdot C)$** worst-case time (strictly polynomial).
+
+   #### Step-by-Step Worked Example (Proving Equations 1–5)
+
+   Consider path `A -> B -> C` for a `100G` sub-channel with toy bitmap width $S = 8$ (indices $0 \dots 7$), $C = 2$ hops, $R_1 = R_2 = 2$ parallel fibers per hop, and $k = 3$ required contiguous FSUs:
+
+   - **Matrix $B^{(1)}$:**
+     - Row 1: $B_{1,1}^{(1)}$ (`A-1 -> B-1`) = `01110011`, $B_{1,2}^{(1)}$ (`B-3 -> C-3`) = `01100011`
+     - Row 2: $B_{2,1}^{(1)}$ (`A-2 -> B-2`) = `00011110`, $B_{2,2}^{(1)}$ (`B-4 -> C-4`) = `00011110`
+   - **Eq. (1) Column-wise `OR`:** $H_1^{(1)} = \texttt{01111111}$, $H_2^{(1)} = \texttt{01111111}$ ($2$ `OR` ops).
+   - **Eq. (2) Across-column `AND`:** $P^{(1)} = H_1^{(1)} \wedge H_2^{(1)} = \texttt{01111111}$ ($1$ `AND` op; total $3 = R \cdot C - 1$).
+   - **Eq. (4) Sliding-window tuples ($k = 3$):** $T^{(1)} = [(1,2,3), (2,3,4), (3,4,5), (4,5,6), (5,6,7)]$.
+   - **Eq. (5) Lazy linear verification:**
+     - `(1,2,3)` matches Col 1 (`A-1 -> B-1`) but fails Col 2 (cross-fiber phantom block) → abort.
+     - `(2,3,4)` fails Col 1 immediately (Col 2 skipped) → abort.
+     - `(3,4,5)` matches Col 1 (`A-2 -> B-2`) and Col 2 (`B-4 -> C-4`) → **exit immediately** with `starting_index = 3`.
+   - For a second sub-channel $q = 2$, mask slots `(3, 4, 5)` on `A-2 -> B-2` and `B-4 -> C-4` in `staged_bitmaps`, re-order rows in each hop by `(length, -free_slots)`, and repeat Equations (1)–(5).
+
+4. ***QoT[not considered in this simulation]***: this is an important point that touches every scenario. We are exposing the workflow here but this is one of the core features. If we see the QoT logs:
 
     ```bash
-    Mode [200G-ZR+-DP-QPSK-OFEC] Path[1/4]: starting_index=12, starting_freq=191.4500 THz, central_freq=191.4875 THz, GSNR=20.20 dB, Required=16.00 dB, feasible=True
-    Mode [200G-ZR+-DP-QPSK-OFEC] Path[2/4]: starting_index=18, starting_freq=191.5250 THz, central_freq=191.5625 THz, GSNR=20.20 dB, Required=16.00 dB, feasible=True
-    Mode [200G-ZR+-DP-QPSK-OFEC] Path[3/4]: starting_index=24, starting_freq=191.6000 THz, central_freq=191.6375 THz, GSNR=20.20 dB, Required=16.00 dB, feasible=True
-    Mode [200G-ZR+-DP-QPSK-OFEC] Path[4/4]: starting_index=30, starting_freq=191.6750 THz, central_freq=191.7125 THz, GSNR=20.20 dB, Required=16.00 dB, feasible=True
+    Mode [200G-E-60] Path[1/2]: starting_index=0, starting_freq=191.3000 THz, central_freq=191.3375 THz, GSNR=21.57 dB, Required=16.00 dB, feasible=True
+    Mode [200G-E-60] Path[2/2]: starting_index=0, starting_freq=191.3000 THz, central_freq=191.3375 THz, GSNR=21.57 dB, Required=16.00 dB, feasible=True
     ```
 
-    It is clear that the algorithm right now successfully computes the starting frequency and the central frequency. But one thing is missing at this point, the `create_arbitary_spectral_info()` function in GNPy accepts array but it assumes that from `src->dst` we have the same number of channels. For example: to reach from A->D we have 2 intermediate nodes B, C. Since these are ROADMs, they have non-uniform number of channels propagating through their degrees. A->B can have 3 channels, B->C can have 4, C->D can have 10. But GNPy assumes that A->D we have 3, which is uniform. Right now in our test `london->milan` we are propagating same number of channels which puts uniform channels in each fiber. But with actual simulation this will result into non-uniform cases. This should affect each channels `GSNR`, which right now in our logs we can see uniform. According to my knowledge GNPy does not provide this per link channel evaluation, but we have to create a helper function in [qot_engine](../app/qot_engine.py) and implement this. One thing I don't understand is that, why GNPy did't provide this? Is the GSNR variation very low that it doesn't matter at all?
+    It is clear that the algorithm successfully computes the starting frequency and the central frequency. But `create_arbitary_spectral_info()` in GNPy assumes uniform channel loading end-to-end across all intermediate ROADM degrees. Per-link non-uniform channel evaluation will be a separate study.
 
-   ***This will be another study, and in this one we are not going with this.***
+    ***What are we adopting for this simulation? [considered in this simulation]***
 
-    -----
-
-    ***So, what are we adopting for this simulation? [considered in this simulation]***
-
-    - we will provide GNPy our starting index only. Using that starting index GNPy will create the full band comb as per current requests bandwidth, compute the central frequency and perform an end to end GSNR calculation.
-    - Since we are not considering per link affects and reverse affects, multi transceiver connections will also result to the same GSNR calculation and that is fine.
-
-    ***What happens if no operational mode is feasible for this transmission***?
-    - we should refuse this connection and consider the blocking as `path` blocking not `spectrum`.
-8. At this point we have the exact information to propagate our channel. We know how many channels we need for our bitrate request, which path we are taking and how many of them. Now its the time to allocate the slots from the path links. Once we acquire the slots, the lightpath request must be stored with its single/multiple child paths in the database. Following that we must update our `link_hash_map`.
+    - We provide GNPy our starting index only. Using that starting index GNPy creates the full-band comb as per the current request's bandwidth, computes the central frequency, and performs an end-to-end GSNR calculation.
+    - Since we are not considering per-link effects and reverse effects, multi-transceiver connections on the same route produce the same GSNR per modulo-offset slot and resolve in $\mathcal{O}(1)$ from `_QOT_COMB_CACHE`.
+    - If no operational mode is feasible for the transmission, we refuse the connection and record `blocking_reason = "path"` (or `"spectrum"` if at least one mode had a QoT-feasible candidate path but insufficient contiguous spectrum).
+5. At this point we have the exact information to propagate our channel(s): `runtime_paths` already contains each selected sub-path's fiber hops, contiguous slot block, and verified QoT metrics. We allocate the slots from the path links, store the lightpath with its single/multiple child paths in the database, and update `link_hash_map`.
 
 ##### Power Consumption
 
-GNPy not only calculates the E2E GSNR but also consumes the total power consumed for each propagation. Right now these are the calculations we are performing:
+From our `Routing Modulation & Spectrum Assignment (RMSA)` algorithm and integration of GNPy, we study physical resource utilization (pluggable transceivers and spectrum) and electrical power/energy consumption across the **base** (`main`, single-carrier) and **fallback** (`fallback`, multi-carrier split) cases.
 
-```bash
-Results: GSNR=18.68 dB (Req=13.10 dB, Margin=+5.58 dB), OSNR=20.04 dB, Trx=4 | CD=27705.3 ps/nm, PMD=1.63 ps, Latency=8.124 ms
-```
+> **System Boundary:** Power accounting is scoped strictly to **dynamic transceiver module power** (the load- and modulation-dependent component controlled by RMSA). Optical line-system (OLS) infrastructure — ROADMs and inline/booster/preamp EDFAs — is always-on and static (load-independent) across all compared RMSA schemes, and is therefore excluded from dynamic power comparisons.
 
-But in `eqpt_config` we also have the launch power stated per operational-mode based on the transceiver. Right now we are working with `FS_Ciena_QDD-ZRP-400G` that is why ``equalization_offset_db` is only available for this model. Based on this and other equipment power consumption, can we calculate the following for a single request:
+> **GNPy note:** For wall-plug electrical power consumption, GNPy doesn't provide anything built-in (it models optical signal power only). GNPy also validates `eqpt_config.json` strictly via `libyang` (`gnpy-eqpt-config` YANG schema), rejecting unknown fields inside `Transceiver.mode` with `LY_EVALID`. Therefore, `eqpt_config.json` remains strictly YANG-valid and per-mode power is stored in `TRANSCEIVER_MODE_POWER_W` inside `app/enums.py`.
 
-- E2E power consumption for establishing the lightpath
+The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum power dissipation at $75^\circ\text{C}$ (worst-case thermal operating condition, single non-breakout client mode, $\delta_{\text{client}} = 0\text{ W}$):
+
+- `400G-E-65` -> `75 GHz`, `6 FSUs` consumes `22.7 W` per module at $75^\circ\text{C}$ (`45.4 W` per carrier pair)
+- `200G-E-60` -> `75 GHz`, `6 FSUs` consumes `21.5 W` per module at $75^\circ\text{C}$ (`43.0 W` per carrier pair)
+- `100G-O-31.5` -> `37.5 GHz`, `3 FSUs` consumes `18.6 W` per module at $75^\circ\text{C}$ (`37.2 W` per carrier pair)
+- For an E2E bidirectional lightpath we always need `2x` transceivers (`src` and `dst`) per optical carrier, so per-carrier consumption doubles.
+
+1. ***Per-Lightpath Pluggables ($N_{\text{plugs}, i}$) and Power ($P_{\text{LP}, i}$) — Base & Fallback Cases***:
+
+   For an accepted lightpath $i$ composed of $n_{c,i}$ parallel optical sub-channels:
+   $$N_{\text{plugs}, i} = 2 \cdot n_{c,i}, \qquad P_{\text{LP}, i} = \sum_{j=1}^{n_{c,i}} 2 \cdot P_{D, m_{i,j}}$$
+   When all $n_{c,i}$ sub-channels of lightpath $i$ use the same operational mode $m_i$ (which holds in both the base case and uniform-rate fallback splitting):
+   $$P_{\text{LP}, i} = 2 \cdot n_{c,i} \cdot P_{D, m_i} = N_{\text{plugs}, i} \cdot P_{D, m_i}$$
+
+   **Parameters:**
+   - $i$: index of an accepted lightpath request.
+   - $n_{c,i}$: number of aggregated parallel optical sub-channels (`channel_aggregated`) serving lightpath $i$ ($n_{c,i} = 1$ in the **base** case; $n_{c,i} \ge 1$ in the **fallback** case, e.g., $n_{c,i} = 2$ for $2 \times 200\text{G}$ or $n_{c,i} = 4$ for $4 \times 100\text{G}$).
+   - $j \in \{1, \dots, n_{c,i}\}$: index of an individual optical sub-channel belonging to lightpath $i$.
+   - $N_{\text{plugs}, i}$: total number of pluggable transceiver modules required by lightpath $i$ (`2` modules per sub-channel: one at `src`, one at `dst`).
+   - $m_{i,j}$ (or $m_i$): operational mode selected for sub-channel $j$ (or shared across lightpath $i$).
+   - $P_{D, m_{i,j}}$ (or $P_{D, m_i}$): single-module maximum electrical power dissipation (in $\text{W}$) of mode $m_{i,j}$ from the datasheet.
+   - $P_{\text{LP}, i}$: total E2E electrical power (in $\text{W}$) drawn by all pluggable transceivers of lightpath $i$.
+
+2. ***Network-Wide Power, Energy, Pluggable Inventory, and Energy per Bit ($e_{\text{bit}}$)***:
+
+   At any virtual time $t$, let $A(t)$ denote the set of currently active lightpaths:
+   $$N_{\text{plugs}}(t) = \sum_{i \in A(t)} N_{\text{plugs}, i}, \qquad P_{\text{trx}}(t) = \sum_{i \in A(t)} P_{\text{LP}, i}, \qquad B_{\text{trx}}(t) = \sum_{i \in A(t)} b_i$$
+   Partitioning the evaluation window $[t_0, t_1]$ (length $W = t_1 - t_0 = \sum_{r=1}^{M} \Delta t_r$) at every provision/teardown event strictly clipped to $[t_0, t_1]$:
+   $$E_{\text{trx}} = \int_{t_0}^{t_1} P_{\text{trx}}(t)\,dt = \sum_{r=1}^{M} P_{\text{trx}, r} \cdot \Delta t_r, \qquad D_{\text{tx}} = \int_{t_0}^{t_1} B_{\text{trx}}(t)\,dt = \sum_{r=1}^{M} B_{\text{trx}, r} \cdot \Delta t_r$$
+   $$\bar{P}_{\text{trx}} = \frac{E_{\text{trx}}}{W}, \qquad \bar{B}_{\text{trx}} = \frac{D_{\text{tx}}}{W}, \qquad \bar{N}_{\text{plugs}} = \frac{1}{W}\sum_{r=1}^{M} N_{\text{plugs}, r} \cdot \Delta t_r$$
+   $$e_{\text{bit}} = \frac{E_{\text{trx}}}{D_{\text{tx}}} = \frac{\bar{P}_{\text{trx}}}{\bar{B}_{\text{trx}}} \quad (D_{\text{tx}} > 0), \qquad P_{\text{trx, peak}} = \max_{1 \le r \le M} P_{\text{trx}, r}, \qquad N_{\text{plugs, peak}} = \max_{1 \le r \le M} N_{\text{plugs}, r}$$
+
+   **Parameters:**
+   - $A(t)$: set of active lightpaths at virtual time $t$.
+   - $b_i$: delivered bit-rate (in $\text{Gbps}$) of active lightpath $i$ ($b_i = \sum_{j=1}^{n_{c,i}} b_{i,j}$).
+   - $N_{\text{plugs}}(t)$, $P_{\text{trx}}(t)$, $B_{\text{trx}}(t)$: instantaneous active pluggable count, total active transceiver power ($\text{W}$), and total active network throughput ($\text{Gbps}$).
+   - $[t_0, t_1]$, $W = t_1 - t_0$: measurement window start, end, and virtual-time duration ($\text{s}$).
+   - $M$, $\Delta t_r$: number and duration ($\text{s}$) of constant-state inter-event sub-intervals in $[t_0, t_1]$.
+   - $E_{\text{trx}}$, $D_{\text{tx}}$: total electrical energy ($\text{J}$) and total data volume transmitted ($\text{Gbit}$) over $[t_0, t_1]$.
+   - $\bar{P}_{\text{trx}}$, $\bar{B}_{\text{trx}}$, $\bar{N}_{\text{plugs}}$: time-averaged active power ($\text{W}$), throughput ($\text{Gbps}$), and pluggable count.
+   - $e_{\text{bit}}$: energy per bit ($\text{W/Gbps}$, equivalent to $\text{nJ/bit}$; lower is better).
+   - $P_{\text{trx, peak}}$, $N_{\text{plugs, peak}}$: peak simultaneous transceiver power ($\text{W}$) and active pluggables during $[t_0, t_1]$.
+
+3. ***Spectrum Resource Metrics Alongside Power — Base & Fallback Cases***:
+
+   For an active lightpath $i$ with $n_{c,i}$ optical sub-channels:
+   $$u_i = \sum_{j=1}^{n_{c,i}} s_{i,j} \cdot h_{i,j}, \qquad U(t) = \sum_{i \in A(t)} u_i, \qquad \bar{U} = \frac{1}{W}\sum_{r=1}^{M} U_r \cdot \Delta t_r$$
+   $$\bar{\rho}_{\text{FSU}} = \frac{\bar{U}}{F_{\text{total}}} \times 100\%, \qquad F_{\text{total}} = L_{\text{fibers}} \cdot S, \qquad \eta_{\text{hop}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
+
+   **Parameters:**
+   - $s_{i,j}$, $h_{i,j}$: contiguous FSUs per hop (`3` or `6`) and fiber hops traversed by sub-channel $j$ of lightpath $i$.
+   - $u_i$, $U(t)$, $U_r$, $\bar{U}$: per-lightpath link-FSUs (`FSU·hops`), instantaneous occupied link-FSUs, sub-interval value, and time average over $[t_0, t_1]$.
+   - $L_{\text{fibers}}$: total `optical-line` fibers (read dynamically from `/api/graph/update`; `123` for `3x` links, `82` for `2x` links).
+   - $S = 384$, $F_{\text{total}} = L_{\text{fibers}} \cdot S$: FSUs per fiber and total network FSU capacity (`47,232` for `3x`, `31,488` for `2x`).
+   - $\bar{\rho}_{\text{FSU}}$: time-averaged network-wide FSU occupancy percentage.
+   - $\eta_{\text{hop}}$: spectrum cost per delivered Gbps ($\text{FSU}\cdot\text{hops/Gbps}$; lower is better).
+
+   **Example Simulation Output (`100G`, `load = 2250` Erlangs):**
+
+   ```text
+   [64000] successful_requests=63621, blocked_requests_path=0, blocked_requests_spectrum=379, blocking_probability=0.005922, ci=0.1004, avg_plugs=4473.56, peak_plugs=4728, avg_power_w=83208.22, peak_power_w=87940.80, e_bit_w_per_gbps=0.372000, fsu_occupancy_pct=78.2523, eta_hop=0.110159
+   ```
+
+   ```json
+   {
+       "bitrate": "100G",
+       "load": 2250,
+       "transient_requests": 4424,
+       "steady_requests": 64112,
+       "successful_requests": 63730,
+       "blocked_requests": 382,
+       "blocked_due_to_path": 0,
+       "blocked_due_to_spectrum": 382,
+       "blocking_probability": 0.005958,
+       "relative_ci": 0.099983,
+       "steady_window_s": 1710.40,
+       "resources_and_power": {
+           "avg_pluggables": 4473.70,
+           "peak_pluggables": 4728,
+           "total_energy_j": 142323786.53,
+           "total_data_gbit": 382590824.00,
+           "avg_power_w": 83210.82,
+           "peak_power_w": 87940.80,
+           "avg_throughput_gbps": 223685.00,
+           "energy_per_bit_w_per_gbps": 0.372000
+       },
+       "spectrum": {
+           "avg_occupied_fsu_hops": 24640.86,
+           "avg_fsu_occupancy_pct": 78.2548,
+           "spectrum_cost_fsu_hops_per_gbps": 0.110159
+       }
+   }
+   ```
 
 #### Algorithm [simulation]
 
@@ -133,10 +268,10 @@ nohup python sim_orchestrator/simulator.py --output=my_run.txt > /dev/null 2>&1 
    - once the transient phase is complete put a result like: total_requests=5000, successful_requests= 4900, blocked_requests_path=50, blocked_requests_spectrum=50
 3. after the transient period ends we start counting the blockings: path, spectrum
 4. the erlang is defined, arrival rate is computed, ci and z is given and holding time is specified (but its markovian).
-5. each erlang will run until we meet the CI threshold, an intermediate result will be displayed after each 1000 requests.****
+5. each erlang will run until we meet the CI threshold, an intermediate result will be displayed after each 1000 requests.
 
 ```text
-[10000/100000] successful_requests=4945, blocked_requests_path=5000, blocked_requests_spectrum=55
+[1000] successful_requests=715, blocked_requests_path=200, blocked_requests_spectrum=85, blocking_probability=0.285000, ci=0.0982, avg_plugs=..., peak_plugs=..., avg_power_w=..., peak_power_w=..., e_bit_w_per_gbps=..., fsu_occupancy_pct=..., eta_hop=...
 ```
 
 #### Results Review

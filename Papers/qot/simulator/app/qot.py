@@ -1,10 +1,9 @@
 import logging
 import math
 import sys
-import time
 import types
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, cast
 import numpy as np
 
 from gnpy.core.info import Carrier
@@ -21,7 +20,18 @@ from gnpy.topology.request import (
 )
 
 from . import db
-from .enums import multiplexer_types, span_target_length, default_edfa_variety, default_fiber_variety, fiber_loss_coef, f_min as grid_f_min, f_max as grid_f_max, min_slot_granularity, band
+from .enums import (
+    TRANSCEIVER_MODE_POWER_W,
+    multiplexer_types,
+    span_target_length,
+    default_edfa_variety,
+    default_fiber_variety,
+    fiber_loss_coef,
+    f_min as grid_f_min,
+    f_max as grid_f_max,
+    min_slot_granularity,
+    band,
+)
 logger = logging.getLogger("qot.py")
 logging.getLogger("gnpy.topology.request").setLevel(logging.WARNING)
 
@@ -31,8 +41,6 @@ _QOT_COMB_CACHE: Dict[
     Tuple[str, Tuple[Tuple[str, ...], Tuple[float, ...]], str, int],
     Optional[Dict[str, Any]],
 ] = {}
-_DEVICE_TYPE_CACHE_BUILD_MS: float = 0.0
-_QOT_COMB_CACHE_BUILD_MS: float = 0.0
 
 _SKIP_SIZE_TYPES = (
     type,
@@ -102,36 +110,32 @@ def deep_size_bytes(obj: Any) -> int:
 def log_lazy_cache_stats(erlang: Optional[Any] = None) -> Dict[str, Dict[str, Any]]:
     prefix = f"[Erlang={erlang}] " if erlang is not None else ""
     caches = (
-        ("DEVICE_TYPE_CACHE", DEVICE_TYPE_CACHE, _DEVICE_TYPE_CACHE_BUILD_MS),
-        ("_QOT_COMB_CACHE", _QOT_COMB_CACHE, _QOT_COMB_CACHE_BUILD_MS),
+        ("DEVICE_TYPE_CACHE", DEVICE_TYPE_CACHE),
+        ("_QOT_COMB_CACHE", _QOT_COMB_CACHE),
     )
     summary: Dict[str, Dict[str, Any]] = {}
-    for name, cache_obj, build_ms in caches:
+    for name, cache_obj in caches:
         size_bytes = deep_size_bytes(cache_obj)
         entries = len(cache_obj)
         logger.info(
-            "%sCache %s: %d entries in %.3f ms (%d bytes)",
+            "%sCache %s: %d entries (%d bytes)",
             prefix,
             name,
             entries,
-            build_ms,
             size_bytes,
         )
         summary[name] = {
             "entries": entries,
-            "build_ms": round(build_ms, 3),
             "bytes": size_bytes,
         }
     return summary
 
 
 def reset_device_type_cache() -> None:
-    global _EQUIPMENT_CACHE, _DEVICE_TYPE_CACHE_BUILD_MS, _QOT_COMB_CACHE_BUILD_MS
+    global _EQUIPMENT_CACHE
     DEVICE_TYPE_CACHE.clear()
     _QOT_COMB_CACHE.clear()
     _EQUIPMENT_CACHE = None
-    _DEVICE_TYPE_CACHE_BUILD_MS = 0.0
-    _QOT_COMB_CACHE_BUILD_MS = 0.0
 
 
 def _get_terminal_device() -> str:
@@ -142,16 +146,7 @@ def _get_terminal_device() -> str:
 def _load_equipment(eqpt_path: Path) -> Dict[str, Any]:
     global _EQUIPMENT_CACHE
     if _EQUIPMENT_CACHE is None:
-        start_time = time.perf_counter()
         _EQUIPMENT_CACHE = load_equipments_and_configs(eqpt_path, [], [])
-        elapsed_ms = (time.perf_counter() - start_time) * 1000
-        size_bytes = deep_size_bytes(_EQUIPMENT_CACHE)
-        # logger.info(
-        #     "Initiated _EQUIPMENT_CACHE: %d entries in %.3f ms (%d bytes)",
-        #     len(_EQUIPMENT_CACHE),
-        #     elapsed_ms,
-        #     size_bytes,
-        # )
     return _EQUIPMENT_CACHE
 
 
@@ -185,10 +180,8 @@ def get_eqpt_config_path() -> Path:
 
 
 def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
-    global _DEVICE_TYPE_CACHE_BUILD_MS
     if device_name in DEVICE_TYPE_CACHE:
         return DEVICE_TYPE_CACHE[device_name]
-    start_time = time.perf_counter()
     with db.get_db_cursor() as cur:
         cur.execute(
             "SELECT type, model FROM devices WHERE name = %s LIMIT 1;", (device_name,))
@@ -200,8 +193,6 @@ def adapt_devices_with_gnpy(device_name: str) -> Tuple[str, str]:
     if device_type in multiplexer_types:
         res = ("Roadm", type_variety)
         DEVICE_TYPE_CACHE[device_name] = res
-        _DEVICE_TYPE_CACHE_BUILD_MS += (time.perf_counter() -
-                                        start_time) * 1000
         return res
     raise ValueError(
         "Device type and variety could not be deteceted, aborting...")
@@ -385,6 +376,7 @@ def _evaluate_single_path_gnpy(
     power_watts: float,
     tx_power_watts: float,
     sys_margin: float,
+    log_result: bool = True,
 ) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
     alloc_path = alloc["path"]
     starting_index = int(alloc["starting_index"])
@@ -400,8 +392,6 @@ def _evaluate_single_path_gnpy(
     if comb_key in _QOT_COMB_CACHE:
         cached_entry = _QOT_COMB_CACHE[comb_key]
     else:
-        global _QOT_COMB_CACHE_BUILD_MS
-        comb_start_time = time.perf_counter()
         path_network, src_trx_uid, dst_trx_uid = _build_designed_gnpy_network(
             path_dict=alloc_path,
             sim_equipment=sim_equipment,
@@ -508,20 +498,19 @@ def _evaluate_single_path_gnpy(
                 "blocked": bool(getattr(cand_req, "blocking_reason", None)),
             }
         _QOT_COMB_CACHE[comb_key] = cached_entry
-        _QOT_COMB_CACHE_BUILD_MS += (time.perf_counter() -
-                                     comb_start_time) * 1000
 
     if cached_entry is None:
         required_gsnr = round(
             float(cand_mode.get("OSNR", 0.0)) + float(sys_margin), 2)
-        logger.info(
-            "mode : %s, path : %d/%d, computed_gsnr : %s, required_gsnr : %s",
-            cand_format,
-            path_index,
-            total_paths,
-            None,
-            required_gsnr,
-        )
+        if log_result:
+            logger.info(
+                "mode : %s, path : %d/%d, computed_gsnr : %s, required_gsnr : %s",
+                cand_format,
+                path_index,
+                total_paths,
+                None,
+                required_gsnr,
+            )
         return None
 
     freqs = cached_entry["freqs"]
@@ -574,37 +563,154 @@ def _evaluate_single_path_gnpy(
         "roll_off": cand_roll_off,
         "min_osnr": cand_min_osnr,
         "propagated_nch": propagated_nch,
+        "power_max_w": float(
+            TRANSCEIVER_MODE_POWER_W.get(trx_type, {}).get(cand_format, 0.0)
+        ),
     }
 
-    logger.info(
-        "Mode [%s] Path[%d/%d]: starting_index=%s, starting_freq=%s THz, central_freq=%s THz, "
-        "GSNR=%.2f dB, Required=%.2f dB, feasible=%s",
-        cand_format,
-        path_index,
-        total_paths,
-        starting_index,
-        f"{starting_frequency_thz:.4f}" if starting_frequency_thz is not None else "N/A",
-        f"{central_frequency_thz:.4f}" if central_frequency_thz is not None else "N/A",
-        path_gsnr_01nm,
-        required_threshold,
-        path_is_feasible,
-    )
+    if log_result:
+        logger.info(
+            "Mode [%s] Path[%d/%d]: starting_index=%s, starting_freq=%s THz, central_freq=%s THz, "
+            "GSNR=%.2f dB, Required=%.2f dB, feasible=%s",
+            cand_format,
+            path_index,
+            total_paths,
+            starting_index,
+            f"{starting_frequency_thz:.4f}" if starting_frequency_thz is not None else "N/A",
+            f"{central_frequency_thz:.4f}" if central_frequency_thz is not None else "N/A",
+            path_gsnr_01nm,
+            required_threshold,
+            path_is_feasible,
+        )
     return pq_dict, mode_meta
 
 
+def probe_qot_on_node_candidates_for_mode(
+    node_candidates: List[Dict[str, Any]],
+    source: str,
+    destination: str,
+    bit_rate: float,
+    sim_equipment: Dict[str, Any],
+    trx_type: str,
+    cand_mode: Dict[str, Any],
+    cand_spacing: float,
+    cand_m_slots: int,
+    cand_format: str,
+    cand_bit_rate: float,
+    cand_baud_rate: float,
+    cand_roll_off: float,
+    cand_tx_osnr: float,
+    cand_min_osnr: float,
+    ref_spacing: float,
+    si_f_min: float,
+    si_f_max: float,
+    power_watts: float,
+    tx_power_watts: float,
+    sys_margin: float,
+) -> Iterator[Dict[str, Any]]:
+    """Lazily probe distance-sorted node candidates for a single operational mode,
+    yielding each QoT-feasible candidate and stopping strictly at the first failure."""
+    total_candidates = len(node_candidates)
+    req_gsnr = round(cand_min_osnr + sys_margin, 2)
+    central_freq_hz = (
+        grid_f_min + (cand_m_slots / 2.0) * min_slot_granularity
+    )
+
+    for idx, cand in enumerate(node_candidates, start=1):
+        node_path = cand.get("node_path", [])
+        if not node_path:
+            continue
+
+        probe_alloc = {
+            "path": cand,
+            "starting_index": 0,
+            "starting_frequency_hz": grid_f_min,
+            "central_frequency_hz": central_freq_hz,
+            "starting_frequency_thz": round(grid_f_min / 1e12, 4),
+            "central_frequency_thz": round(central_freq_hz / 1e12, 4),
+        }
+        eval_res = _evaluate_single_path_gnpy(
+            alloc=probe_alloc,
+            path_index=1,
+            total_paths=1,
+            source=source,
+            destination=destination,
+            bit_rate=bit_rate,
+            sim_equipment=sim_equipment,
+            trx_type=trx_type,
+            cand_mode=cand_mode,
+            cand_spacing=cand_spacing,
+            cand_format=cand_format,
+            cand_bit_rate=cand_bit_rate,
+            cand_baud_rate=cand_baud_rate,
+            cand_roll_off=cand_roll_off,
+            cand_tx_osnr=cand_tx_osnr,
+            cand_min_osnr=cand_min_osnr,
+            ref_spacing=ref_spacing,
+            si_f_min=si_f_min,
+            si_f_max=si_f_max,
+            power_watts=power_watts,
+            tx_power_watts=tx_power_watts,
+            sys_margin=sys_margin,
+            log_result=False,
+        )
+        if eval_res is not None:
+            pq, _ = eval_res
+            last_gsnr = pq["final_gsnr_01nm_db"]
+            if pq["is_feasible"]:
+                logger.info(
+                    "Probe-QoT Candidate[%d/%d] (%s, %gG): GSNR=%.2f dB (Req=%.2f dB) | slots=%d",
+                    cand.get("path_id", idx),
+                    total_candidates,
+                    cand_format,
+                    cand_bit_rate / 1e9,
+                    last_gsnr,
+                    req_gsnr,
+                    cand_m_slots,
+                )
+                yield cand
+                continue
+            gsnr_str = f"{last_gsnr:.2f} dB"
+        else:
+            gsnr_str = "N/A"
+
+        logger.info(
+            "QoT probe stopped at Candidate[%d/%d] (%s, %.1f km) for mode [%s]: GSNR=%s < Req=%.2f dB; skipping %d remaining longer candidate(s).",
+            cand.get("path_id", idx),
+            total_candidates,
+            " -> ".join(node_path),
+            cand.get("total_length", 0.0),
+            cand_format,
+            gsnr_str,
+            req_gsnr,
+            total_candidates - idx,
+        )
+        return
+
+
 def quality_of_transmission(
-    selected_path: Dict[str, Any],
-    tiered_candidates: List[Dict[str, Any]],
-    slot_finder: Callable[[Dict[str, Any], int, Dict[str, int]], Optional[Dict[str, Any]]],
+    node_candidates: List[Dict[str, Any]],
+    spectrum_checker: Callable[..., Optional[Dict[str, Any]]],
     slot_stager: Callable[[Dict[str, Any], int, int, Dict[str, int]], None],
     bit_rate: float = 0e9,
 ) -> Dict[str, Any]:
-    node_path = selected_path.get("node_path", [])
-    source = node_path[0]
-    destination = node_path[-1]
+    if not node_candidates or bit_rate <= 0:
+        return {
+            "is_feasible": False,
+            "blocking_reason": "path",
+            "error": "No candidate paths or invalid bit rate.",
+        }
+
+    first_node_path = node_candidates[0].get("node_path", [])
+    source = first_node_path[0]
+    destination = first_node_path[-1]
 
     logger.info(
-        f"Evaluating QoT for [{' -> '.join(node_path)}] for {bit_rate/1e9}Gbps")
+        "Evaluating QoT for %s -> %s for %gGbps",
+        source,
+        destination,
+        bit_rate / 1e9,
+    )
     eqpt_path = get_eqpt_config_path()
 
     try:
@@ -614,10 +720,17 @@ def quality_of_transmission(
             raise ValueError(
                 f"Transceiver model '{trx_type}' not found in eqpt_config.json.")
 
-        modes = sim_equipment["Transceiver"][trx_type].mode
-        if bit_rate:
-            modes = [m for m in modes if float(
-                m.get("bit_rate", 0)) <= bit_rate]
+        modes = [
+            m
+            for m in sim_equipment["Transceiver"][trx_type].mode
+            if float(m.get("bit_rate", 0)) <= bit_rate
+        ]
+        if not modes:
+            return {
+                "is_feasible": False,
+                "blocking_reason": "path",
+                "error": f"No transceiver operational mode supports bit rate <= {bit_rate / 1e9:g} Gbps.",
+            }
 
         # candidate modes: highest bit_rate first, then most spectrally efficient (lowest baud_rate)
         active_modes = sorted(
@@ -635,21 +748,19 @@ def quality_of_transmission(
         tx_power_watts = dbm2watt(
             si_default.tx_power_dbm if si_default.tx_power_dbm is not None else si_default.power_dbm
         )
+        sys_margin = si_default.sys_margins
 
-        # Evaluate candidate modes with dynamic WDM comb spacing = max(50 GHz, M * 12.5 GHz, min_spacing)
-        primary_result: Optional[Dict[str, Any]] = None
-        last_result: Optional[Dict[str, Any]] = None
-        sys_margin = sim_equipment["SI"]["default"].sys_margins
         skipped_for_spectrum = 0
         skipped_for_path = 0
 
         for cand_mode in active_modes:
             cand_spacing = calculate_mode_spacing(
                 cand_mode,
-                min_commercial_spacing=ref_spacing
+                min_commercial_spacing=ref_spacing,
             )
             cand_m_slots = max(
-                1, int(round(cand_spacing / min_slot_granularity)))
+                1, int(round(cand_spacing / min_slot_granularity))
+            )
             cand_format = cand_mode.get("format", "unknown")
             cand_bit_rate = float(cand_mode.get("bit_rate", bit_rate))
             cand_baud_rate = float(cand_mode.get(
@@ -664,44 +775,65 @@ def quality_of_transmission(
                 else 1
             )
 
-            staged_bitmaps: Dict[str, int] = {}
-            failed_qot_routes: set[Tuple[Tuple[str, ...],
-                                         Tuple[float, ...]]] = set()
+            runtime_paths: List[Dict[str, Any]] = []
             paths_qot: List[Dict[str, Any]] = []
-            resolved_paths: List[Dict[str, Any]] = []
+            staged_bitmaps: Dict[str, int] = {}
             last_mode_meta: Optional[Dict[str, Any]] = None
+            mode_qot_feasible_count = 0
 
-            for path_idx in range(1, cand_required_transceivers + 1):
-                allocated = False
-                while True:
-                    cand_alloc: Optional[Dict[str, Any]] = None
-                    for cand_path in tiered_candidates:
-                        if _route_distance_key(cand_path) in failed_qot_routes:
-                            continue
-                        cand_alloc = slot_finder(
-                            cand_path, cand_m_slots, staged_bitmaps)
-                        if cand_alloc is not None:
-                            break
+            for cand in probe_qot_on_node_candidates_for_mode(
+                node_candidates=node_candidates,
+                source=source,
+                destination=destination,
+                bit_rate=bit_rate,
+                sim_equipment=sim_equipment,
+                trx_type=trx_type,
+                cand_mode=cand_mode,
+                cand_spacing=cand_spacing,
+                cand_m_slots=cand_m_slots,
+                cand_format=cand_format,
+                cand_bit_rate=cand_bit_rate,
+                cand_baud_rate=cand_baud_rate,
+                cand_roll_off=cand_roll_off,
+                cand_tx_osnr=cand_tx_osnr,
+                cand_min_osnr=cand_min_osnr,
+                ref_spacing=ref_spacing,
+                si_f_min=si_f_min,
+                si_f_max=si_f_max,
+                power_watts=power_watts,
+                tx_power_watts=tx_power_watts,
+                sys_margin=sys_margin,
+            ):
+                mode_qot_feasible_count += 1
+                min_start = 0
 
-                    if cand_alloc is None:
-                        if path_idx > 1 or len(failed_qot_routes) == 0:
-                            skipped_for_spectrum += 1
-                        else:
-                            skipped_for_path += 1
-                        logger.info(
-                            "Skipping candidate mode [%s] (path=%d/%d, m_slots=%d): no feasible path with %d contiguous slots.",
-                            cand_format,
-                            path_idx,
-                            cand_required_transceivers,
-                            cand_m_slots,
-                            cand_m_slots,
-                        )
+                while len(runtime_paths) < cand_required_transceivers:
+                    resolved = spectrum_checker(
+                        node_path=cand["node_path"],
+                        required_slots=cand_m_slots,
+                        path_id=cand["path_id"],
+                        staged_bitmaps=staged_bitmaps,
+                        min_starting_index=min_start,
+                    )
+                    if resolved is None:
                         break
 
-                    eval_start = time.perf_counter()
+                    s = int(resolved["starting_index"])
+                    starting_freq_hz = grid_f_min + s * min_slot_granularity
+                    central_freq_hz = (
+                        grid_f_min + (s + cand_m_slots / 2.0) * min_slot_granularity
+                    )
+                    cand_alloc = {
+                        "path": resolved,
+                        "starting_index": s,
+                        "starting_frequency_hz": starting_freq_hz,
+                        "central_frequency_hz": central_freq_hz,
+                        "starting_frequency_thz": round(starting_freq_hz / 1e12, 4),
+                        "central_frequency_thz": round(central_freq_hz / 1e12, 4),
+                    }
                     eval_res = _evaluate_single_path_gnpy(
                         alloc=cand_alloc,
-                        path_index=path_idx,
+                        path_index=len(runtime_paths) + 1,
                         total_paths=cand_required_transceivers,
                         source=source,
                         destination=destination,
@@ -722,177 +854,147 @@ def quality_of_transmission(
                         power_watts=power_watts,
                         tx_power_watts=tx_power_watts,
                         sys_margin=sys_margin,
+                        log_result=True,
                     )
-                    logger.info("[TIMER] Single Path GNPy [%s %d/%d]: %.3f ms",
-                                cand_format,
-                                path_idx,
-                                cand_required_transceivers,
-                                (time.perf_counter() - eval_start) * 1000)
                     if eval_res is None:
-                        failed_qot_routes.add(
-                            _route_distance_key(cand_alloc["path"]))
-                        if path_idx == 1:
-                            skipped_for_path += 1
-                            break
+                        min_start = s + 1
                         continue
 
                     pq, mode_meta = eval_res
                     last_mode_meta = mode_meta
                     if not pq["is_feasible"]:
-                        if path_idx == 1:
-                            paths_qot.append(pq)
-                            resolved_paths.append(cand_alloc["path"])
-                            break
-                        failed_qot_routes.add(
-                            _route_distance_key(cand_alloc["path"]))
+                        min_start = s + 1
                         continue
 
-                    slot_stager(
-                        cand_alloc["path"],
-                        cand_alloc["starting_index"],
-                        cand_m_slots,
-                        staged_bitmaps,
-                    )
+                    slot_stager(resolved, s, cand_m_slots, staged_bitmaps)
                     paths_qot.append(pq)
-                    resolved_paths.append(cand_alloc["path"])
-                    allocated = True
+                    runtime_paths.append(resolved)
+                    min_start = 0
+
+                if len(runtime_paths) == cand_required_transceivers:
                     break
 
-                if not allocated:
-                    break
+            if (
+                len(runtime_paths) == cand_required_transceivers
+                and last_mode_meta is not None
+            ):
+                selected_format = last_mode_meta["format"]
+                selected_bitrate = last_mode_meta["bit_rate"]
+                selected_baud_rate = last_mode_meta["baud_rate"]
+                selected_roll_off = last_mode_meta["roll_off"]
+                selected_min_osnr = last_mode_meta["min_osnr"]
+                propagated_nch = last_mode_meta["propagated_nch"]
+                resolved_paths = runtime_paths
+                required_transceivers = cand_required_transceivers
+                module_power_w = round(float(last_mode_meta.get("power_max_w", 0.0)), 2)
+                pluggable_count = 2 * required_transceivers
+                lightpath_power_w = round(pluggable_count * module_power_w, 2)
+                signal_bw = selected_baud_rate * (1.0 + selected_roll_off)
+                m_slots = cand_m_slots
+                effective_spacing_ghz = cand_spacing / 1e9
+                required_threshold = selected_min_osnr + sys_margin
 
-            all_allocated_feasible = (
-                len(paths_qot) == cand_required_transceivers
-                and all(pr["is_feasible"] for pr in paths_qot)
-            )
-            primary_failed = len(
-                paths_qot) == 1 and not paths_qot[0]["is_feasible"]
-            if not (all_allocated_feasible or primary_failed) or last_mode_meta is None:
-                continue
+                final_gsnr_01nm = min(pr["final_gsnr_01nm_db"] for pr in paths_qot)
+                final_osnr_01nm = min(pr["final_osnr_ase_01nm_db"] for pr in paths_qot)
+                snr_margin = min(pr["snr_margin_db"] for pr in paths_qot)
+                chromatic_dispersion = max(
+                    pr["chromatic_dispersion_ps_per_nm"] for pr in paths_qot)
+                pmd = max(pr["pmd_ps"] for pr in paths_qot)
+                latency = max(pr["latency_ms"] for pr in paths_qot)
+                is_feasible = all(pr["is_feasible"] for pr in paths_qot)
 
-            selected_format = last_mode_meta["format"]
-            selected_bitrate = last_mode_meta["bit_rate"]
-            selected_baud_rate = last_mode_meta["baud_rate"]
-            selected_roll_off = last_mode_meta["roll_off"]
-            selected_min_osnr = last_mode_meta["min_osnr"]
-            propagated_nch = last_mode_meta["propagated_nch"]
-
-            required_transceivers = max(
-                1, math.ceil(bit_rate / selected_bitrate)) if selected_bitrate > 0 else 1
-            signal_bw = selected_baud_rate * (1.0 + selected_roll_off)
-            m_slots = cand_m_slots
-            effective_spacing_ghz = cand_spacing / 1e9
-            required_threshold = selected_min_osnr + sys_margin
-
-            final_gsnr_01nm = min(pr["final_gsnr_01nm_db"] for pr in paths_qot)
-            final_osnr_01nm = min(pr["final_osnr_ase_01nm_db"]
-                                  for pr in paths_qot)
-            snr_margin = min(pr["snr_margin_db"] for pr in paths_qot)
-            chromatic_dispersion = max(
-                pr["chromatic_dispersion_ps_per_nm"] for pr in paths_qot)
-            pmd = max(pr["pmd_ps"] for pr in paths_qot)
-            latency = max(pr["latency_ms"] for pr in paths_qot)
-            is_feasible = all(pr["is_feasible"] for pr in paths_qot)
-
-            first_pq = paths_qot[0]
-            mode_result: Dict[str, Any] = {
-                "is_feasible": is_feasible,
-                "source": source,
-                "destination": destination,
-                "requested_bit_rate_gbps": round(bit_rate / 1e9, 2),
-                "selected_mode": {
-                    "format": selected_format,
-                    "achieved_bit_rate_hz": selected_bitrate,
-                    "achieved_bit_rate_gbps": round(selected_bitrate / 1e9, 2),
-                    "baud_rate_gbaud": round(selected_baud_rate / 1e9, 2),
-                    "signal_bandwidth_ghz": round(signal_bw / 1e9, 2),
-                    "min_required_osnr_db": round(selected_min_osnr, 2),
-                    "system_margin_db": round(sys_margin, 2),
-                    "required_gsnr_threshold_db": round(required_threshold, 2)
-                },
-                "spectrum_allocation": {
-                    "optical_band": band.upper(),
-                    "slot_granularity_ghz": round(min_slot_granularity / 1e9, 2),
-                    "m_slots": m_slots,
-                    "total_channel_width_ghz": round(effective_spacing_ghz, 2),
-                    "propagation_spacing_ghz": round(cand_spacing / 1e9, 2),
-                    "propagated_channels": propagated_nch,
-                    "starting_index": first_pq["starting_index"],
-                    "starting_frequency_thz": first_pq["starting_frequency_thz"],
-                    "central_frequency_thz": first_pq["central_frequency_thz"],
-                },
-                "metrics": {
-                    "final_gsnr_01nm_db": round(final_gsnr_01nm, 2),
-                    "final_osnr_ase_01nm_db": round(final_osnr_01nm, 2),
-                    "snr_margin_db": round(snr_margin, 2),
-                    "required_transceivers": required_transceivers,
-                    "chromatic_dispersion_ps_per_nm": round(chromatic_dispersion, 2),
-                    "pmd_ps": round(pmd, 2),
-                    "latency_ms": round(latency, 3),
-                },
-                "paths_qot": paths_qot,
-                "path_elements_count": first_pq["path_elements_count"],
-                "path_sequence": first_pq["path_sequence"],
-                "_resolved_paths": resolved_paths,
-            }
-
-            if is_feasible:
-                primary_result = mode_result
-                break
-            last_result = mode_result
-
-        result = primary_result if primary_result is not None else last_result
-        if result is None:
-            if skipped_for_spectrum > 0 and skipped_for_path == 0:
-                return {
-                    "is_feasible": False,
-                    "blocking_reason": "spectrum",
-                    "error": "No contiguous spectrum slots available for any candidate transceiver mode.",
+                first_pq = paths_qot[0]
+                mode_result: Dict[str, Any] = {
+                    "is_feasible": is_feasible,
+                    "source": source,
+                    "destination": destination,
+                    "requested_bit_rate_gbps": round(bit_rate / 1e9, 2),
+                    "selected_mode": {
+                        "format": selected_format,
+                        "achieved_bit_rate_hz": selected_bitrate,
+                        "achieved_bit_rate_gbps": round(selected_bitrate / 1e9, 2),
+                        "baud_rate_gbaud": round(selected_baud_rate / 1e9, 2),
+                        "signal_bandwidth_ghz": round(signal_bw / 1e9, 2),
+                        "min_required_osnr_db": round(selected_min_osnr, 2),
+                        "system_margin_db": round(sys_margin, 2),
+                        "required_gsnr_threshold_db": round(required_threshold, 2),
+                        "module_power_w": module_power_w,
+                    },
+                    "spectrum_allocation": {
+                        "optical_band": band.upper(),
+                        "slot_granularity_ghz": round(min_slot_granularity / 1e9, 2),
+                        "m_slots": m_slots,
+                        "total_channel_width_ghz": round(effective_spacing_ghz, 2),
+                        "propagation_spacing_ghz": round(cand_spacing / 1e9, 2),
+                        "propagated_channels": propagated_nch,
+                        "starting_index": first_pq["starting_index"],
+                        "starting_frequency_thz": first_pq["starting_frequency_thz"],
+                        "central_frequency_thz": first_pq["central_frequency_thz"],
+                    },
+                    "metrics": {
+                        "final_gsnr_01nm_db": round(final_gsnr_01nm, 2),
+                        "final_osnr_ase_01nm_db": round(final_osnr_01nm, 2),
+                        "snr_margin_db": round(snr_margin, 2),
+                        "required_transceivers": required_transceivers,
+                        "pluggable_count": pluggable_count,
+                        "lightpath_power_w": lightpath_power_w,
+                        "chromatic_dispersion_ps_per_nm": round(chromatic_dispersion, 2),
+                        "pmd_ps": round(pmd, 2),
+                        "latency_ms": round(latency, 3),
+                    },
+                    "paths_qot": paths_qot,
+                    "path_elements_count": first_pq["path_elements_count"],
+                    "path_sequence": first_pq["path_sequence"],
+                    "_resolved_paths": resolved_paths,
                 }
-            if skipped_for_path > 0 and skipped_for_spectrum == 0:
-                return {
-                    "is_feasible": False,
-                    "blocking_reason": "path",
-                    "error": "Insufficient parallel paths available for any candidate transceiver mode.",
-                }
-            if skipped_for_spectrum > 0:
-                return {
-                    "is_feasible": False,
-                    "blocking_reason": "spectrum",
-                    "error": "No feasible candidate transceiver mode met path and spectrum requirements.",
-                }
-            infeasible_res = {
+                logger.info(
+                    "Selected Mode: %s (%.1f Gbaud, %.1f Gbps, bw=%.2f GHz, M=%d slots / %.1f GHz), feasible=%s",
+                    mode_result["selected_mode"]["format"],
+                    mode_result["selected_mode"]["baud_rate_gbaud"],
+                    mode_result["selected_mode"]["achieved_bit_rate_gbps"],
+                    mode_result["selected_mode"]["signal_bandwidth_ghz"],
+                    mode_result["spectrum_allocation"]["m_slots"],
+                    mode_result["spectrum_allocation"]["total_channel_width_ghz"],
+                    mode_result["is_feasible"],
+                )
+                logger.info(
+                    "Results: OSNR=%.2f dB, GSNR=%.2f dB (Req=%.2f dB, Margin=%+.2f dB), Trx=%d, Plugs=%d, Power=%.2f W | CD=%.1f ps/nm, PMD=%.2f ps, Latency=%.3f ms",
+                    mode_result["metrics"]["final_osnr_ase_01nm_db"],
+                    mode_result["metrics"]["final_gsnr_01nm_db"],
+                    mode_result["selected_mode"]["required_gsnr_threshold_db"],
+                    mode_result["metrics"]["snr_margin_db"],
+                    mode_result["metrics"]["required_transceivers"],
+                    mode_result["metrics"]["pluggable_count"],
+                    mode_result["metrics"]["lightpath_power_w"],
+                    mode_result["metrics"]["chromatic_dispersion_ps_per_nm"],
+                    mode_result["metrics"]["pmd_ps"],
+                    mode_result["metrics"]["latency_ms"],
+                )
+                return mode_result
+
+            if mode_qot_feasible_count > 0:
+                skipped_for_spectrum += 1
+                logger.info(
+                    "Mode [%s] spectrum-insufficient (%d/%d sub-channels placed across %d QoT-feasible path(s)); trying fallback mode if available.",
+                    cand_format,
+                    len(runtime_paths),
+                    cand_required_transceivers,
+                    mode_qot_feasible_count,
+                )
+            else:
+                skipped_for_path += 1
+
+        if skipped_for_spectrum > 0:
+            return {
                 "is_feasible": False,
-                "blocking_reason": "path",
-                "error": "No feasible transceiver mode satisfies transmission requirements.",
+                "blocking_reason": "spectrum",
+                "error": "No contiguous spectrum slots available for any QoT-feasible transceiver mode.",
             }
-            return infeasible_res
-
-        if not result.get("is_feasible"):
-            result["blocking_reason"] = "spectrum" if skipped_for_spectrum > 0 else "path"
-
-        logger.info(
-            "Selected Mode: %s (%.1f Gbaud, %.1f Gbps, bw=%.2f GHz, M=%d slots / %.1f GHz), feasible=%s",
-            result["selected_mode"]["format"],
-            result["selected_mode"]["baud_rate_gbaud"],
-            result["selected_mode"]["achieved_bit_rate_gbps"],
-            result["selected_mode"]["signal_bandwidth_ghz"],
-            result["spectrum_allocation"]["m_slots"],
-            result["spectrum_allocation"]["total_channel_width_ghz"],
-            result["is_feasible"],
-        )
-        logger.info(
-            "Results: OSNR=%.2f dB, GSNR=%.2f dB (Req=%.2f dB, Margin=%+.2f dB), Trx=%d | CD=%.1f ps/nm, PMD=%.2f ps, Latency=%.3f ms",
-            result["metrics"]["final_osnr_ase_01nm_db"],
-            result["metrics"]["final_gsnr_01nm_db"],
-            result["selected_mode"]["required_gsnr_threshold_db"],
-            result["metrics"]["snr_margin_db"],
-            result["metrics"]["required_transceivers"],
-            result["metrics"]["chromatic_dispersion_ps_per_nm"],
-            result["metrics"]["pmd_ps"],
-            result["metrics"]["latency_ms"],
-        )
-        return result
+        return {
+            "is_feasible": False,
+            "blocking_reason": "path",
+            "error": "No feasible transceiver mode satisfies transmission requirements.",
+        }
 
     except Exception as exc:
         logger.error("QoT evaluation failed: %s", exc, exc_info=True)

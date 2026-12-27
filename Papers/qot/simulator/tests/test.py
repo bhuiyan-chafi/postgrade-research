@@ -73,20 +73,27 @@ def main() -> None:
     status = result.get("status", "FAILED")
     qot = result.get("qot") or {}
     sa = result.get("spectrum_assignment") or {}
+    resources = result.get("resources") or {}
     mode_fmt = (qot.get("selected_mode") or {}).get("format", "N/A")
     mode_br = (qot.get("selected_mode") or {}).get("achieved_bit_rate_gbps", 0)
     paths_count = len(result.get("paths") or [])
     total_slots = sa.get("total_slots", 0)
+    fsu_hops = sa.get("occupied_fsu_hops", resources.get("occupied_fsu_hops", 0))
+    plugs = sa.get("pluggable_count", resources.get("pluggable_count", 0))
+    power_w = float(sa.get("lightpath_power_w", resources.get("lightpath_power_w", 0.0)))
     ch_uuid = result.get("channel_uuid")
 
     if status == "SUCCESS":
         logger.info(
-            "Result: status=%s | mode=%s (%sG) | paths=%d | total_slots=%d | uuid=%s",
+            "Result: status=%s | mode=%s (%sG) | paths=%d | total_slots=%d | fsu_hops=%d | plugs=%d | power_w=%.2f | uuid=%s",
             status,
             mode_fmt,
             mode_br,
             paths_count,
             total_slots,
+            fsu_hops,
+            plugs,
+            power_w,
             ch_uuid,
         )
     else:
