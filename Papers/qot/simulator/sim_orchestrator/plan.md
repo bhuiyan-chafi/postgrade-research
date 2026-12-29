@@ -208,7 +208,7 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
 
    For an active lightpath $i$ with $n_{c,i}$ optical sub-channels (counting occupied FSUs summed across all traversed fiber links):
    $$u_i = \sum_{j=1}^{n_{c,i}} s_{i,j} \cdot h_{i,j}, \qquad U(t) = \sum_{i \in A(t)} u_i, \qquad \bar{U} = \frac{1}{W}\sum_{r=1}^{M} U_r \cdot \Delta t_r$$
-   $$\bar{\rho}_{\text{FSU}} = \frac{\bar{U}}{F_{\text{total}}} \times 100\%, \qquad F_{\text{total}} = L_{\text{fibers}} \cdot S, \qquad \eta_{\text{FSU}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
+   $$\bar{\rho}_{\text{FSU}} = \frac{\bar{U}}{F_{\text{total}}} \times 100\%, \qquad F_{\text{total}} = L_{\text{fibers}} \cdot S, \qquad u_{\text{Gbps}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
 
    **Parameters:**
    - $s_{i,j}$, $h_{i,j}$: contiguous FSUs per hop (`3` or `6`) and fiber hops traversed by sub-channel $j$ of lightpath $i$.
@@ -216,7 +216,7 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
    - $L_{\text{fibers}}$: total `optical-line` fibers (read dynamically from `/api/graph/update`; `123` for `3x` links, `82` for `2x` links).
    - $S = 384$, $F_{\text{total}} = L_{\text{fibers}} \cdot S$: FSUs per fiber and total network FSU capacity (`47,232` for `3x`, `31,488` for `2x`).
    - $\bar{\rho}_{\text{FSU}}$: time-averaged network-wide FSU occupancy percentage.
-   - $\eta_{\text{FSU}}$: occupied FSUs per delivered Gbps ($\text{FSUs/Gbps}$; lower is better).
+   - $u_{\text{Gbps}}$: occupied FSUs per delivered Gbps ($\text{FSUs/Gbps}$; lower is better).
 
    **Example Simulation Output (`100G`, `load = 2250` Erlangs):**
 
