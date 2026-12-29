@@ -78,20 +78,20 @@ def main() -> None:
     mode_br = (qot.get("selected_mode") or {}).get("achieved_bit_rate_gbps", 0)
     paths_count = len(result.get("paths") or [])
     total_slots = sa.get("total_slots", 0)
-    fsu_hops = sa.get("occupied_fsu_hops", resources.get("occupied_fsu_hops", 0))
+    occupied_fsus = sa.get("occupied_fsus", resources.get("occupied_fsus", 0))
     plugs = sa.get("pluggable_count", resources.get("pluggable_count", 0))
     power_w = float(sa.get("lightpath_power_w", resources.get("lightpath_power_w", 0.0)))
     ch_uuid = result.get("channel_uuid")
 
     if status == "SUCCESS":
         logger.info(
-            "Result: status=%s | mode=%s (%sG) | paths=%d | total_slots=%d | fsu_hops=%d | plugs=%d | power_w=%.2f | uuid=%s",
+            "Result: status=%s | mode=%s (%sG) | paths=%d | total_slots=%d | occupied_fsus=%d | plugs=%d | power_w=%.2f | uuid=%s",
             status,
             mode_fmt,
             mode_br,
             paths_count,
             total_slots,
-            fsu_hops,
+            occupied_fsus,
             plugs,
             power_w,
             ch_uuid,

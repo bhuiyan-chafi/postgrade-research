@@ -206,22 +206,22 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
 
 3. ***Spectrum Resource Metrics Alongside Power — Base & Fallback Cases***:
 
-   For an active lightpath $i$ with $n_{c,i}$ optical sub-channels:
+   For an active lightpath $i$ with $n_{c,i}$ optical sub-channels (counting occupied FSUs summed across all traversed fiber links):
    $$u_i = \sum_{j=1}^{n_{c,i}} s_{i,j} \cdot h_{i,j}, \qquad U(t) = \sum_{i \in A(t)} u_i, \qquad \bar{U} = \frac{1}{W}\sum_{r=1}^{M} U_r \cdot \Delta t_r$$
-   $$\bar{\rho}_{\text{FSU}} = \frac{\bar{U}}{F_{\text{total}}} \times 100\%, \qquad F_{\text{total}} = L_{\text{fibers}} \cdot S, \qquad \eta_{\text{hop}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
+   $$\bar{\rho}_{\text{FSU}} = \frac{\bar{U}}{F_{\text{total}}} \times 100\%, \qquad F_{\text{total}} = L_{\text{fibers}} \cdot S, \qquad \eta_{\text{FSU}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
 
    **Parameters:**
    - $s_{i,j}$, $h_{i,j}$: contiguous FSUs per hop (`3` or `6`) and fiber hops traversed by sub-channel $j$ of lightpath $i$.
-   - $u_i$, $U(t)$, $U_r$, $\bar{U}$: per-lightpath link-FSUs (`FSU·hops`), instantaneous occupied link-FSUs, sub-interval value, and time average over $[t_0, t_1]$.
+   - $u_i$, $U(t)$, $U_r$, $\bar{U}$: occupied FSUs consumed by lightpath $i$ across all traversed links, instantaneous occupied FSUs across the network, sub-interval value, and time-averaged occupied FSUs over $[t_0, t_1]$.
    - $L_{\text{fibers}}$: total `optical-line` fibers (read dynamically from `/api/graph/update`; `123` for `3x` links, `82` for `2x` links).
    - $S = 384$, $F_{\text{total}} = L_{\text{fibers}} \cdot S$: FSUs per fiber and total network FSU capacity (`47,232` for `3x`, `31,488` for `2x`).
    - $\bar{\rho}_{\text{FSU}}$: time-averaged network-wide FSU occupancy percentage.
-   - $\eta_{\text{hop}}$: spectrum cost per delivered Gbps ($\text{FSU}\cdot\text{hops/Gbps}$; lower is better).
+   - $\eta_{\text{FSU}}$: occupied FSUs per delivered Gbps ($\text{FSUs/Gbps}$; lower is better).
 
    **Example Simulation Output (`100G`, `load = 2250` Erlangs):**
 
    ```text
-   [64000] successful_requests=63621, blocked_requests_path=0, blocked_requests_spectrum=379, blocking_probability=0.005922, ci=0.1004, avg_plugs=4473.56, peak_plugs=4728, avg_power_w=83208.22, peak_power_w=87940.80, e_bit_w_per_gbps=0.372000, fsu_occupancy_pct=78.2523, eta_hop=0.110159
+   [64000] successful_requests=63621, blocked_requests_path=0, blocked_requests_spectrum=379, blocking_probability=0.005922, ci=0.1004, avg_plugs=4473.56, peak_plugs=4728, avg_power_w=83208.22, peak_power_w=87940.80, e_bit_w_per_gbps=0.372000, fsu_occupancy_pct=78.2523, fsus_per_gbps=0.110159
    ```
 
    ```json
@@ -248,9 +248,9 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
            "energy_per_bit_w_per_gbps": 0.372000
        },
        "spectrum": {
-           "avg_occupied_fsu_hops": 24640.86,
+           "avg_occupied_fsus": 24640.86,
            "avg_fsu_occupancy_pct": 78.2548,
-           "spectrum_cost_fsu_hops_per_gbps": 0.110159
+           "occupied_fsus_per_gbps": 0.110159
        }
    }
    ```
@@ -271,7 +271,7 @@ nohup python sim_orchestrator/simulator.py --output=my_run.txt > /dev/null 2>&1 
 5. each erlang will run until we meet the CI threshold, an intermediate result will be displayed after each 1000 requests.
 
 ```text
-[1000] successful_requests=715, blocked_requests_path=200, blocked_requests_spectrum=85, blocking_probability=0.285000, ci=0.0982, avg_plugs=..., peak_plugs=..., avg_power_w=..., peak_power_w=..., e_bit_w_per_gbps=..., fsu_occupancy_pct=..., eta_hop=...
+[1000] successful_requests=715, blocked_requests_path=200, blocked_requests_spectrum=85, blocking_probability=0.285000, ci=0.0982, avg_plugs=..., peak_plugs=..., avg_power_w=..., peak_power_w=..., e_bit_w_per_gbps=..., fsu_occupancy_pct=..., fsus_per_gbps=...
 ```
 
 #### Results Review

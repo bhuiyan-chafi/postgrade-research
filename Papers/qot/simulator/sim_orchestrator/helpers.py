@@ -135,7 +135,7 @@ def _new_window_acc() -> Dict[str, Any]:
         "energy_j": 0.0,
         "data_gbit": 0.0,
         "plug_s": 0.0,
-        "fsu_hop_s": 0.0,
+        "occupied_fsu_s": 0.0,
         "peak_plugs": 0,
         "peak_power_w": 0.0,
     }
@@ -148,7 +148,7 @@ def _advance_integrator(
     active_plugs: int,
     active_power_w: float,
     active_bitrate_gbps: float,
-    active_fsu_hops: int,
+    active_occupied_fsus: int,
     trans_acc: Dict[str, Any],
     steady_acc: Dict[str, Any],
 ) -> None:
@@ -161,7 +161,7 @@ def _advance_integrator(
             trans_acc["energy_j"] += active_power_w * dt_trans
             trans_acc["data_gbit"] += active_bitrate_gbps * dt_trans
             trans_acc["plug_s"] += active_plugs * dt_trans
-            trans_acc["fsu_hop_s"] += active_fsu_hops * dt_trans
+            trans_acc["occupied_fsu_s"] += active_occupied_fsus * dt_trans
             if active_plugs > trans_acc["peak_plugs"]:
                 trans_acc["peak_plugs"] = active_plugs
             if active_power_w > trans_acc["peak_power_w"]:
@@ -173,7 +173,7 @@ def _advance_integrator(
             steady_acc["energy_j"] += active_power_w * dt_steady
             steady_acc["data_gbit"] += active_bitrate_gbps * dt_steady
             steady_acc["plug_s"] += active_plugs * dt_steady
-            steady_acc["fsu_hop_s"] += active_fsu_hops * dt_steady
+            steady_acc["occupied_fsu_s"] += active_occupied_fsus * dt_steady
             if active_plugs > steady_acc["peak_plugs"]:
                 steady_acc["peak_plugs"] = active_plugs
             if active_power_w > steady_acc["peak_power_w"]:
@@ -188,23 +188,23 @@ def _summarize_window(
     energy_j = acc["energy_j"]
     data_gbit = acc["data_gbit"]
     plug_s = acc["plug_s"]
-    fsu_hop_s = acc["fsu_hop_s"]
+    occupied_fsu_s = acc["occupied_fsu_s"]
 
     if window_s > 0.0:
         avg_plugs = plug_s / window_s
         avg_power_w = energy_j / window_s
         avg_throughput_gbps = data_gbit / window_s
-        avg_fsu_hops = fsu_hop_s / window_s
+        avg_occupied_fsus = occupied_fsu_s / window_s
     else:
         avg_plugs = 0.0
         avg_power_w = 0.0
         avg_throughput_gbps = 0.0
-        avg_fsu_hops = 0.0
+        avg_occupied_fsus = 0.0
 
     e_bit = (energy_j / data_gbit) if data_gbit > 0.0 else 0.0
-    eta_hop = (fsu_hop_s / data_gbit) if data_gbit > 0.0 else 0.0
+    occupied_fsus_per_gbps = (occupied_fsu_s / data_gbit) if data_gbit > 0.0 else 0.0
     fsu_occ_pct = (
-        (avg_fsu_hops / total_network_fsus) * 100.0
+        (avg_occupied_fsus / total_network_fsus) * 100.0
         if total_network_fsus > 0
         else 0.0
     )
@@ -222,9 +222,9 @@ def _summarize_window(
             "energy_per_bit_w_per_gbps": round(e_bit, 6),
         },
         "spectrum": {
-            "avg_occupied_fsu_hops": round(avg_fsu_hops, 2),
+            "avg_occupied_fsus": round(avg_occupied_fsus, 2),
             "avg_fsu_occupancy_pct": round(fsu_occ_pct, 4),
-            "spectrum_cost_fsu_hops_per_gbps": round(eta_hop, 6),
+            "occupied_fsus_per_gbps": round(occupied_fsus_per_gbps, 6),
         },
     }
 
@@ -256,7 +256,7 @@ def run_erlang_simulation(
     active_plugs = 0
     active_power_w = 0.0
     active_bitrate_gbps = 0.0
-    active_fsu_hops = 0
+    active_occupied_fsus = 0
     trans_acc = _new_window_acc()
     steady_acc = _new_window_acc()
 
@@ -282,7 +282,7 @@ def run_erlang_simulation(
                 lp_plugs,
                 lp_power_w,
                 lp_bitrate_gbps,
-                lp_fsu_hops,
+                lp_occupied_fsus,
             ) = heapq.heappop(active_heap)
             _advance_integrator(
                 prev_time,
@@ -291,7 +291,7 @@ def run_erlang_simulation(
                 active_plugs,
                 active_power_w,
                 active_bitrate_gbps,
-                active_fsu_hops,
+                active_occupied_fsus,
                 trans_acc,
                 steady_acc,
             )
@@ -303,12 +303,12 @@ def run_erlang_simulation(
                 active_bitrate_gbps = max(
                     0.0, round(active_bitrate_gbps - lp_bitrate_gbps, 6)
                 )
-                active_fsu_hops = max(0, active_fsu_hops - lp_fsu_hops)
+                active_occupied_fsus = max(0, active_occupied_fsus - lp_occupied_fsus)
             else:
                 active_plugs = 0
                 active_power_w = 0.0
                 active_bitrate_gbps = 0.0
-                active_fsu_hops = 0
+                active_occupied_fsus = 0
 
         _advance_integrator(
             prev_time,
@@ -317,7 +317,7 @@ def run_erlang_simulation(
             active_plugs,
             active_power_w,
             active_bitrate_gbps,
-            active_fsu_hops,
+            active_occupied_fsus,
             trans_acc,
             steady_acc,
         )
@@ -348,8 +348,8 @@ def run_erlang_simulation(
             lp_power_w = float(
                 sa.get("lightpath_power_w", resources.get("lightpath_power_w", 0.0))
             )
-            lp_fsu_hops = int(
-                sa.get("occupied_fsu_hops", resources.get("occupied_fsu_hops", 0))
+            lp_occupied_fsus = int(
+                sa.get("occupied_fsus", resources.get("occupied_fsus", 0))
             )
             lp_bitrate_gbps = float(
                 (res.get("demand") or {}).get("requested_bitrate_gbps", bitrate)
@@ -363,13 +363,13 @@ def run_erlang_simulation(
                     lp_plugs,
                     lp_power_w,
                     lp_bitrate_gbps,
-                    lp_fsu_hops,
+                    lp_occupied_fsus,
                 ),
             )
             active_plugs += lp_plugs
             active_power_w = round(active_power_w + lp_power_w, 6)
             active_bitrate_gbps = round(active_bitrate_gbps + lp_bitrate_gbps, 6)
-            active_fsu_hops += lp_fsu_hops
+            active_occupied_fsus += lp_occupied_fsus
             target_acc = (
                 trans_acc if virtual_time < transient_duration else steady_acc
             )
@@ -406,7 +406,7 @@ def run_erlang_simulation(
                         f"avg_power_w={trans_rp['avg_power_w']:.2f}, peak_power_w={trans_rp['peak_power_w']:.2f}, "
                         f"e_bit_w_per_gbps={trans_rp['energy_per_bit_w_per_gbps']:.6f}, "
                         f"fsu_occupancy_pct={trans_sp['avg_fsu_occupancy_pct']:.4f}, "
-                        f"eta_hop={trans_sp['spectrum_cost_fsu_hops_per_gbps']:.6f}\n\n"
+                        f"fsus_per_gbps={trans_sp['occupied_fsus_per_gbps']:.6f}\n\n"
                     )
 
         steady_requests += 1
@@ -445,7 +445,7 @@ def run_erlang_simulation(
                     f"avg_power_w={stage_rp['avg_power_w']:.2f}, peak_power_w={stage_rp['peak_power_w']:.2f}, "
                     f"e_bit_w_per_gbps={stage_rp['energy_per_bit_w_per_gbps']:.6f}, "
                     f"fsu_occupancy_pct={stage_sp['avg_fsu_occupancy_pct']:.4f}, "
-                    f"eta_hop={stage_sp['spectrum_cost_fsu_hops_per_gbps']:.6f}\n"
+                    f"fsus_per_gbps={stage_sp['occupied_fsus_per_gbps']:.6f}\n"
                 )
 
         if steady_requests >= min_steady_requests and rel_ci is not None and rel_ci <= ci_threshold:
