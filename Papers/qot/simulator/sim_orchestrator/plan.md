@@ -279,34 +279,34 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
 
 3. ***Spectrum Resource Metrics Alongside Power — Base & Fallback Cases***:
 
-   For an active lightpath $i$ with $n_{c,i}$ optical sub-channels, the total link-FSUs (`FSU·hops`) locked across the network is:
+   For an active lightpath $i$ with $n_{c,i}$ optical sub-channels, the total occupied FSUs summed across all traversed fiber links is:
    $$u_i = \sum_{j=1}^{n_{c,i}} s_{i,j} \cdot h_{i,j}$$
    *(In the **base** case $n_{c,i} = 1$, this reduces to $u_i = s_i \cdot h_i$; in the **fallback** case $n_{c,i} \ge 1$, it sums across all split sub-paths even when sub-paths have different hop counts.)*
 
-   At virtual time $t$, total occupied link-FSUs across the network and its exact time average over $[t_0, t_1]$ are:
+   At virtual time $t$, total occupied FSUs across the network and its exact time average over $[t_0, t_1]$ are:
    $$U(t) = \sum_{i \in A(t)} u_i, \qquad \bar{U} = \frac{1}{W}\int_{t_0}^{t_1} U(t)\,dt = \frac{1}{W}\sum_{r=1}^{M} U_r \cdot \Delta t_r$$
-   Dividing by total network FSU capacity gives time-averaged FSU occupancy ($\bar{\rho}_{\text{FSU}}$), and normalizing by time-averaged active throughput gives spectrum cost per delivered Gbps ($\eta_{\text{hop}}$, lower is better):
+   Dividing by total network FSU capacity gives time-averaged FSU occupancy ($\bar{\rho}_{\text{FSU}}$), and normalizing by time-averaged active throughput gives occupied FSUs per delivered Gbps ($\eta_{\text{FSU}}$, lower is better):
    $$\bar{\rho}_{\text{FSU}} = \frac{\bar{U}}{F_{\text{total}}} \times 100\%, \qquad F_{\text{total}} = L_{\text{fibers}} \cdot S = 82 \cdot 384 = 31{,}488$$
-   $$\eta_{\text{hop}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
-   For example, over $h = 3$ hops, a **base** `400G` lightpath (`400G-E-65`, $n_c = 1$, $s = 6$ FSUs/hop, $u = 18$) gives $\eta_{\text{hop}} = 18 / 400 = 0.045\text{ FSU}\cdot\text{hops/Gbps}$, whereas a **base** `100G` lightpath (`100G-O-31.5`, $n_c = 1$, $s = 3$ FSUs/hop, $u = 9$) or a **fallback** $400\text{G} \to 2 \times 200\text{G}$ lightpath (`200G-E-60`, $n_c = 2$, $s = 6$ FSUs/hop each, $u = 36$) gives $\eta_{\text{hop}} = 9 / 100 = 36 / 400 = 0.090\text{ FSU}\cdot\text{hops/Gbps}$ ($2\times$ higher spectrum cost per delivered Gbps).
+   $$\eta_{\text{FSU}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
+   For example, over $h = 3$ hops, a **base** `400G` lightpath (`400G-E-65`, $n_c = 1$, $s = 6$ FSUs/hop, $u = 18$) gives $\eta_{\text{FSU}} = 18 / 400 = 0.045\text{ FSUs/Gbps}$, whereas a **base** `100G` lightpath (`100G-O-31.5`, $n_c = 1$, $s = 3$ FSUs/hop, $u = 9$) or a **fallback** $400\text{G} \to 2 \times 200\text{G}$ lightpath (`200G-E-60`, $n_c = 2$, $s = 6$ FSUs/hop each, $u = 36$) gives $\eta_{\text{FSU}} = 9 / 100 = 36 / 400 = 0.090\text{ FSUs/Gbps}$ ($2\times$ higher spectrum consumption per delivered Gbps).
 
    **Parameters:**
    - $s_{i,j}$ (or $s_i$ when $n_{c,i} = 1$): number of contiguous FSUs per hop allocated to sub-channel $j$ of lightpath $i$ ($s \in \{3, 6\}$ for `FS_Ciena_QDD-ZRP-400G`).
    - $h_{i,j}$ (or $h_i$ when $n_{c,i} = 1$): number of fiber hops traversed by sub-channel $j$ of lightpath $i$.
-   - $u_i$: total link-FSUs (`FSU·hops`) consumed by lightpath $i$ across all of its sub-channels and hops.
-   - $U(t)$, $U_r$, $\bar{U}$: instantaneous occupied link-FSUs at time $t$, constant value on sub-interval $r$, and time-averaged occupied link-FSUs over $[t_0, t_1]$.
+   - $u_i$: total occupied FSUs consumed by lightpath $i$ summed across all of its sub-channels and traversed fiber links.
+   - $U(t)$, $U_r$, $\bar{U}$: instantaneous occupied FSUs across the network at time $t$, constant value on sub-interval $r$, and time-averaged occupied FSUs over $[t_0, t_1]$.
    - $L_{\text{fibers}} = 82$: total `optical-line` fibers in the COST 266 topology ($41$ bundles $\times\, 2$ parallel fibers).
    - $S = 384$: C-band FSUs per fiber (at $12.5\text{ GHz}$ per FSU).
    - $F_{\text{total}} = 31{,}488$: total network FSU capacity across all fibers.
    - $\bar{\rho}_{\text{FSU}}$: time-averaged network-wide FSU occupancy percentage ($0\% \le \bar{\rho}_{\text{FSU}} \le 100\%$).
-   - $\eta_{\text{hop}}$: spectrum cost per delivered Gbps (in $\text{FSU}\cdot\text{hops/Gbps}$; lower is better).
+   - $\eta_{\text{FSU}}$: occupied FSUs per delivered Gbps (in $\text{FSUs/Gbps}$; lower is better).
 
    **Example Simulation Output (`100G`, `load = 2250` Erlangs):**
 
    Intermediate checkpoint log (every `1000` steady-state requests) and final per-Erlang JSON record extended with the physical resource, power, and spectrum metrics above:
 
    ```text
-   [64000] successful_requests=63621, blocked_requests_path=0, blocked_requests_spectrum=379, blocking_probability=0.005922, ci=0.1004, avg_plugs=4473.56, peak_plugs=4728, avg_power_w=83208.22, peak_power_w=87940.80, e_bit_w_per_gbps=0.372000, fsu_occupancy_pct=78.2523, eta_hop=0.110159
+   [64000] successful_requests=63621, blocked_requests_path=0, blocked_requests_spectrum=379, blocking_probability=0.005922, ci=0.1004, avg_plugs=4473.56, peak_plugs=4728, avg_power_w=83208.22, peak_power_w=87940.80, e_bit_w_per_gbps=0.372000, fsu_occupancy_pct=78.2523, fsus_per_gbps=0.110159
    ```
 
    ```json
@@ -333,9 +333,9 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
            "energy_per_bit_w_per_gbps": 0.372000
        },
        "spectrum": {
-           "avg_occupied_fsu_hops": 24640.86,
+           "avg_occupied_fsus": 24640.86,
            "avg_fsu_occupancy_pct": 78.2548,
-           "spectrum_cost_fsu_hops_per_gbps": 0.110159
+           "occupied_fsus_per_gbps": 0.110159
        }
    }
    ```

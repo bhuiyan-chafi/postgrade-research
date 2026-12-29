@@ -241,14 +241,14 @@ def api_provision():
         resources_summary = None
         if sim_status == "SUCCESS" and sa_result:
             lp_power_w = float(sa_result["lightpath_power_w"])
-            lp_fsu_hops = int(sa_result["occupied_fsu_hops"])
+            lp_occupied_fsus = int(sa_result["occupied_fsus"])
             resources_summary = {
                 "pluggable_count": int(sa_result["pluggable_count"]),
                 "lightpath_power_w": lp_power_w,
-                "occupied_fsu_hops": lp_fsu_hops,
+                "occupied_fsus": lp_occupied_fsus,
                 "delivered_bitrate_gbps": float(bitrate_gbps),
                 "energy_per_bit_w_per_gbps": round(lp_power_w / bitrate_gbps, 6),
-                "spectrum_cost_fsu_hops_per_gbps": round(lp_fsu_hops / bitrate_gbps, 6),
+                "occupied_fsus_per_gbps": round(lp_occupied_fsus / bitrate_gbps, 6),
             }
 
         simulation_payload = {
