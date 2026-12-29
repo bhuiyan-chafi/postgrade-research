@@ -51,7 +51,76 @@ But most of the time was consumed by rebuilding/redesigning the GNPy network and
 
 ## Algorithms
 
-The algorithm will be explained for 3 different cases. The first case is:
+The algorithm will be explained for 3 different cases: base, fallback and gmrsa (fallback with grooming). The base case is discussed in the `base` branch(git switch base), fallback and gmrsa is explained here. But fallback is also discussed purely in fallback branch (git swith fallback).
+
+`GMRSA` or `gmrsa` (git branch name) is Grooming, Routing, Modulation and Spectrum Assignment. But in this case I am planning to put `grooming` on top of `fallback`.
+
+### Grooming
+
+Let us start with an analogy. Suppose we received a request from node A->C for 100G. We computed a path and we found this node path with highest FSUs available (based on our bitmap matrix reduction based path computation) that traverses A->B->C. So, we need 3 FSUs based on our current transceiver and we have that available. We are establishing the connection. But the A, B, and C is very busy node and we often get requests among these nodes (there others like them). And the requests among these nodes also varies among 100, 200 and 400. And to propagate them we need to setup individual channels. These multiple channels propagating through same (src, dst) consumes a lot of FSUs and Trx (hence power). For example:
+
+- 100->3 FSUs and 2xTRX
+- 200->6 FSUs and 2xTRX
+- 400->6 FSUs and 2xTRX
+
+Total we have a consumption of 15 FSUs per hop (30 occupied FSUs across the 2 hops A->B->C) and 6 TRXs. The fallback becomes handy when the QoT fails for a higher bitrate and we can establish multiple lower bitrate channels to meet the demand but paying a cost at physical resource and power.
+
+But using `grooming` we can introduce `big-virtual-pipes` that can bring some trade-offs that we can discuss. Imagine we have:
+
+- a 100G request from A->C exactly at time 00 second and this is the very first request that the controller is processing
+- according to `base` and `fallback` we compute the path, check the QoT and then establish the channel(FSUs are available). In `base` we reject if the QoT fails, in `fallback` we check dividing the request into multiple lower bitrates. If the division fails then we reject it saying its a block due to path. But lets assume we have a successful 100G request (because mostly they pass QoT).
+- but what if we check the QoT for 400 instead of 100? Lets say our path is feasible for a 400G request but the current request is 100G. We setup a channel with 400G (75GHz), 6 FSUs where the OTN is creating tributary slots filled with empty data and only 100G is having real data. So, we have 300G worthy of empty space. Of course, at this moment (`00:00`) we are paying a short-term overhead: `6 FSUs/hop` and `45.4 W` for the 400G pipe instead of `3 FSUs/hop` and `37.2 W` for a standalone 100G channel. If no other request arrives before it ends, we spent extra spectrum and power for nothing.
+- Around 12 seconds we received another request A->C, 200G, 6FSUs, while 100G is still running. Instead of using two new transceivers we can push this 200G with 100G, running as 400G. Now the trade-off flips into a clear gain: we are still consuming `6 FSUs/hop` and `45.4 W`, instead of `3+6 = 9 FSUs/hop` and `37.2 + 43.0 = 80.2 W` standalone (saving `3 FSUs/hop` and `34.8 W`).
+- Because optical links and channels are bidirectional (`2x` transceivers, one at each end), both `A->C` and `C->A` share the same undirected pipe key `(A, C)` (sorted node pair). And since our topology has parallel links, busy node pairs can easily have multiple 400G pipes active at the same time—so `_GMRSA_CACHE[(A, C)]` stores a **list of active pipes**, where each pipe has its own `channel_uuid`, remaining capacity, and a list of groomed demand tuples `(demand_uuid, bitrate, status, start_time, end_time)`:
+  - e.g., pipe `ch_1` holds `{(uuid_1, 100, active, 00:00, 00:30), (uuid_2, 200, active, 00:12, 00:57)}` (tracking `demand_uuid` plus exact `start_time` and `end_time` avoids ambiguity if two identical 100G demands share the same pipe).
+- At this very moment pipe `ch_1` has 300G active and 100G free of space that is filled with tributary space.
+- the first request (`uuid_1`) terminates at `00:30` (since it started at `00:00` with 30s holding time) and the second request (`uuid_2`) started at `00:12` with 45s holding time. So, exactly at `00:30` pipe `ch_1`'s tuple list stands as `{(uuid_2, 200, active, 00:12, 00:57)}` and it will terminate at `00:57`. After that, if we haven't received any more demands within these nodes, then this `(A, C)` 400G pipe finally becomes empty. But lets see other steps before discussing the termination.
+- the hardware that performs the tasks is the Optical Transport Network (OTN) Switch/ IP Router or Muxponder. When we push this 200G in the 400G `big-virtual-pipe`, these tributary slots are replaced with actual bits.
+- So, there is no path computation and spectrum assignment. The only update needs to be done in this process is the local record/cache we are intending to keep (`_GMRSA_CACHE`).
+
+Now, we can take several decisions on how grooming will be executed in our current scenario (considering that we have the `fallback` option following this one). Note that here, *single-hop* and *multi-hop* refer to **logical (lightpath) hops** in the virtual topology, not physical fiber hops (a single optical lightpath `A->C` may still traverse multiple physical fibers transparently through intermediate ROADMs):
+
+1. ***Single-Hop Grooming (Logical Single-Hop)***: A->C, 100G arrives, QoT checked for 400G, passed and setup a channel of 400G with 6 FSUs. Then another request A->C, 200G arrives, packed inside `(A, C, 400)`. The capacity of the pipe reduces to 100G (remaining). A->C, 100G arrives and uses the last 100G capacity. The `(A, C)` pipe remains active until the last demand finishes.
+
+   - The benefit is that instead of 3 standalone channels, 6 TRXs, and `3 + 6 + 3 = 12 FSUs` per hop (`100G + 200G + 100G`), we are getting the same result using 1 channel, 2 TRXs, and `6 FSUs` per hop (`50%` FSU reduction and `67%` TRX reduction). So, where is this getting optimized?
+
+   - The optimization is at the electrical level. From `eqpt_config.json` (`FS_Ciena_QDD-ZRP-400G`), a standalone `100G-O-31.5` channel uses `31.6 GBaud` and a `200G-E-60` channel uses `60.5 GBaud`. Here we might get confused that `31.6 + 60.5 = 92.1 GBaud`, which is more than `75 GHz` (or even `100 GHz`). So why are we not affecting the existing lightpath? Because those GBaud figures only apply when each demand is established as its own standalone optical channel. Here the only optical carrier is the running `400G-E-65` (`64.6 GBaud`, `75 GHz` / `6 FSUs`). The optimization happens at the electrical level, where the OTN switch combines the digital bits and packs them into the running `400G` tributary slots—nothing changes in the optical spectrum.
+
+2. ***Multi-Hop Grooming (Logical Multi-Hop)***: Suppose we have two active pipes running as `(A, B, 400)` and `(B, C, 400)`, and both pipes have at least `200G` of free space. Now we receive a request `A->C, 200G`. Instead of opening a new lightpath, the `200G` demand is routed across both existing pipes—reserving `200G` of remaining capacity on `(A, B)` and `200G` on `(B, C)` via electrical OEO/OTN switching at intermediate node `B` (not creating a new `400G` pipe), with the same `demand_uuid` registered on both pipes so teardown releases both segments atomically.
+   - Instead of two separate caches (`_GMRSA_CACHE` and `_GMRSA_PATH_CACHE`), a single unified `_GMRSA_CACHE` directly backs a tiny virtual topology graph (at most 28 nodes, where each active `400G` pipe is an undirected edge with `remaining_capacity`). Single-hop grooming is a direct edge lookup on `(A, C)`; multi-hop grooming runs a BFS over edges with `remaining_capacity >= bitrate` (picking one representative pipe per node pair, so there is no combinatorial expansion), **bounded by the physical shortest-path hop count** between `A` and `C` so a demand cannot detour across excessive virtual pipes. Because torn-down pipes are removed and total simultaneous `400G` pipes are physically capped by C-band FSUs (`<= 47,232 / 6 = 7,872` pipes max, ~1–8 MB RAM), this cache cannot cause an OOM crash.
+
+Everything seems like happy and very creative but there are very sad news also:
+
+- to establish a channel with 400G we need to pass the QoT which is the biggest challenge. And in the previous simulation I have seen that 400G is mostly path blocked instead of spectrum blocked.
+- 100G channel only requires 3 FSUs while 200 and 400 both takes 6 FSUs. Creating pipes with 100G is not worthy at all because it is the lowest bitrate, and creating 200 crates trade-off. For example 2 channels of 100G takes 6 FSUs and 4x TRXs. With grooming we will use the same number of FSUs but we will reduce 2x TRXs. So, what am I going to sacrifice? Optical resource or money? Well, we can decide on which condition to what! ***Another study that will lead us to another paper, so lets not go that direction**.
+- The most beneficial seems right now is setting up a highest bitrate channel but that sends us back with the QoT issue.
+
+But the research in deed is fun, isn't it? Here is what I was thinking:
+
+- A->B:400 and B->C:400 pipe is running and both are feasible (thats why running)
+- the controller received a new request A->C:400 which is not QoT feasible
+- now breaking it into A->B and then B->C will be 3R OEO operation and it isn't grooming. So, how can we make the use of our grooming to propagate the 400G channels that has become the main challenge.
+- the idea is to use grooming to propagate high bitrate channels instead of creating high bitrate pipes along with creating high-bitrate pipes. So, I am going to mix single, multiple hop grooming with adaptive holding time based routing.
+
+The idea is this:
+
+- we are going to hold every successful 400G request for a certain time
+- so there will be many chunks
+- if I receive a request of 400G and I find an existing channel (this channel can be single or multiple hop) that I am holding I will reuse, if not then I will calculate the path (because I know the node path) and try the chunks to see if I can form a path to propagate this channel. If both cases fail then of course I am falling back for 400G.
+
+But this is can mix up with creating `big-virtual-pipes`. And mixing this in my opinion should help to some extent to propagate more channels. Now the trade-off is between FSUs and Power which is exactly the research to find out.
+
+Among all these things, the biggest question remains unanswered. ***How long are we going to hold the 400G pipe that should be terminated, in a hope I will have another request incoming within a few ms or seconds?***. And my idea is this:
+
+- we keep a track of every requests that comes with a 400G demand. So A,B,400 came exactly as the first request with a holding time of 30 seconds and we didn't receive any other request matching the same, so we keep the timestamp A,B,400:termination_timestamp. At 45 seconds we received another request, A,B,400 and the holding time is 20 seconds. But this holding time will be increased by holding_time+(new_arrival-last_termination). So, it will be held for 20+15=35 seconds.
+- but the problem is this time can grow bigger and holding the slots that long will reject other requests due to FSU unavailability.
+- to optimize that situation this is what I am thinking:
+
+  1. if more than 50% requests are 400G then we have very little inter arrival time and we don't hold that longer.
+  2. we are only holding 400G channels
+  3. if the hold-off time grows bigger than our simulation's holding time(which is 60s and it means two consecutive 400G arrival gap is 60s) then we cap it initial_holding_time/2 which is 30 seconds max. First, I thought equal to initial_holding_time but I think even thats too much.
+
+This will help us in my opinion lowering the BP where most requests are 400G(50% or more). Finally if all of these fails then we are falling back to the option below for sure.
 
 ### Fallback Case (Adaptive Multi-Path Fallback)
 
