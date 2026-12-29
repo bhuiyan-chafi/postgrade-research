@@ -285,10 +285,10 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
 
    At virtual time $t$, total occupied FSUs across the network and its exact time average over $[t_0, t_1]$ are:
    $$U(t) = \sum_{i \in A(t)} u_i, \qquad \bar{U} = \frac{1}{W}\int_{t_0}^{t_1} U(t)\,dt = \frac{1}{W}\sum_{r=1}^{M} U_r \cdot \Delta t_r$$
-   Dividing by total network FSU capacity gives time-averaged FSU occupancy ($\bar{\rho}_{\text{FSU}}$), and normalizing by time-averaged active throughput gives occupied FSUs per delivered Gbps ($\eta_{\text{FSU}}$, lower is better):
+   Dividing by total network FSU capacity gives time-averaged FSU occupancy ($\bar{\rho}_{\text{FSU}}$), and normalizing by time-averaged active throughput gives occupied FSUs per delivered Gbps ($u_{\text{Gbps}}$, lower is better):
    $$\bar{\rho}_{\text{FSU}} = \frac{\bar{U}}{F_{\text{total}}} \times 100\%, \qquad F_{\text{total}} = L_{\text{fibers}} \cdot S = 82 \cdot 384 = 31{,}488$$
-   $$\eta_{\text{FSU}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
-   For example, over $h = 3$ hops, a **base** `400G` lightpath (`400G-E-65`, $n_c = 1$, $s = 6$ FSUs/hop, $u = 18$) gives $\eta_{\text{FSU}} = 18 / 400 = 0.045\text{ FSUs/Gbps}$, whereas a **base** `100G` lightpath (`100G-O-31.5`, $n_c = 1$, $s = 3$ FSUs/hop, $u = 9$) or a **fallback** $400\text{G} \to 2 \times 200\text{G}$ lightpath (`200G-E-60`, $n_c = 2$, $s = 6$ FSUs/hop each, $u = 36$) gives $\eta_{\text{FSU}} = 9 / 100 = 36 / 400 = 0.090\text{ FSUs/Gbps}$ ($2\times$ higher spectrum consumption per delivered Gbps).
+   $$u_{\text{Gbps}} = \frac{\bar{U}}{\bar{B}_{\text{trx}}} = \frac{\sum_{r=1}^{M} U_r \cdot \Delta t_r}{D_{\text{tx}}} \quad (D_{\text{tx}} > 0)$$
+   For example, over $h = 3$ hops, a **base** `400G` lightpath (`400G-E-65`, $n_c = 1$, $s = 6$ FSUs/hop, $u = 18$) gives $u_{\text{Gbps}} = 18 / 400 = 0.045\text{ FSUs/Gbps}$, whereas a **base** `100G` lightpath (`100G-O-31.5`, $n_c = 1$, $s = 3$ FSUs/hop, $u = 9$) or a **fallback** $400\text{G} \to 2 \times 200\text{G}$ lightpath (`200G-E-60`, $n_c = 2$, $s = 6$ FSUs/hop each, $u = 36$) gives $u_{\text{Gbps}} = 9 / 100 = 36 / 400 = 0.090\text{ FSUs/Gbps}$ ($2\times$ higher spectrum consumption per delivered Gbps).
 
    **Parameters:**
    - $s_{i,j}$ (or $s_i$ when $n_{c,i} = 1$): number of contiguous FSUs per hop allocated to sub-channel $j$ of lightpath $i$ ($s \in \{3, 6\}$ for `FS_Ciena_QDD-ZRP-400G`).
@@ -299,7 +299,7 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
    - $S = 384$: C-band FSUs per fiber (at $12.5\text{ GHz}$ per FSU).
    - $F_{\text{total}} = 31{,}488$: total network FSU capacity across all fibers.
    - $\bar{\rho}_{\text{FSU}}$: time-averaged network-wide FSU occupancy percentage ($0\% \le \bar{\rho}_{\text{FSU}} \le 100\%$).
-   - $\eta_{\text{FSU}}$: occupied FSUs per delivered Gbps (in $\text{FSUs/Gbps}$; lower is better).
+   - $u_{\text{Gbps}}$: occupied FSUs per delivered Gbps (in $\text{FSUs/Gbps}$; lower is better).
 
    **Example Simulation Output (`100G`, `load = 2250` Erlangs):**
 
