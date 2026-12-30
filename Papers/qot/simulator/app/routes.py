@@ -1,4 +1,5 @@
 import logging
+import time
 from uuid import UUID
 from flask import Blueprint, jsonify, request
 from . import db
@@ -196,25 +197,28 @@ def api_provision():
 
         bitrate = float(bitrate_gbps) * 1e9
         logger.info(f"==> Simulating for {src}->{dst} with {bitrate_gbps}Gbps")
+        algo_t0 = time.perf_counter()
         path_result = helpers.path_computation_and_qot(
             src=src,
             dst=dst,
             bit_rate=bitrate,
         )
+        algo_time_ms = round((time.perf_counter() - algo_t0) * 1000.0, 4)
 
         selected_paths = path_result.get("selected_paths", [])
         if not selected_paths:
-            blocking_reason = path_result.get("blocking_reason") or "path"
+            blocking_reason = path_result.get("blocking_reason") or "qot"
             failed_uuid = db.record_failed_lightpath(src, dst, bitrate_gbps)
             err_msg = (
                 f"No contiguous spectrum slots available between '{src}' and '{dst}'."
                 if blocking_reason == "spectrum"
-                else f"No available path found between '{src}' and '{dst}'."
+                else f"No QoT-feasible path found between '{src}' and '{dst}'."
             )
             return jsonify({
                 "status": "FAILED",
                 "blocking_reason": blocking_reason,
                 "channel_uuid": failed_uuid,
+                "algo_time_ms": algo_time_ms,
                 "error": err_msg,
             })
 
@@ -224,7 +228,7 @@ def api_provision():
         blocking_reason = (
             None
             if sim_status == "SUCCESS"
-            else (path_result.get("blocking_reason") or "path")
+            else (path_result.get("blocking_reason") or "qot")
         )
 
         sa_result = None
@@ -277,6 +281,7 @@ def api_provision():
             "qot": qot_data,
             "spectrum_assignment": sa_result,
             "resources": resources_summary,
+            "algo_time_ms": algo_time_ms,
         }
 
         return jsonify(simulation_payload)
