@@ -231,6 +231,7 @@ def _summarize_window(
 def run_erlang_simulation(
     erlang: float,
     output_path: Optional[Path] = None,
+    max_requests: Optional[int] = None,
 ) -> Dict[str, Any]:
     from app import enums
 
@@ -247,6 +248,16 @@ def run_erlang_simulation(
     nodes = list(parameters.nodes)
     bit_rates, weights, bitrate_label = _resolve_active_bitrates()
     min_steady_requests = int(getattr(parameters, "min_requests", 1000))
+    raw_max_requests = (
+        max_requests
+        if max_requests is not None
+        else getattr(parameters, "max_requests", None)
+    )
+    max_steady_requests = (
+        int(raw_max_requests)
+        if raw_max_requests is not None and int(raw_max_requests) > 0
+        else None
+    )
 
     virtual_time = 0.0
     prev_time = 0.0
@@ -269,6 +280,7 @@ def run_erlang_simulation(
     blocked_due_to_path = 0
     blocked_due_to_spectrum = 0
     rel_ci: Optional[float] = None
+    stop_reason = "ci_threshold"
 
     while True:
         arrival_time = virtual_time + random.expovariate(arrival_rate)
@@ -446,7 +458,17 @@ def run_erlang_simulation(
                     f"fsus_per_gbps={stage_sp['occupied_fsus_per_gbps']:.6f}\n"
                 )
 
-        if steady_requests >= min_steady_requests and rel_ci is not None and rel_ci <= ci_threshold:
+        ci_reached = (
+            steady_requests >= min_steady_requests
+            and rel_ci is not None
+            and rel_ci <= ci_threshold
+        )
+        max_reached = (
+            max_steady_requests is not None
+            and steady_requests >= max_steady_requests
+        )
+        if ci_reached or max_reached:
+            stop_reason = "ci_threshold" if ci_reached else "max_requests"
             break
 
     blocking_prob = round(failed / steady_requests, 6) if steady_requests > 0 else 0.0
@@ -470,6 +492,7 @@ def run_erlang_simulation(
         "blocked_due_to_spectrum": blocked_due_to_spectrum,
         "blocking_probability": blocking_prob,
         "relative_ci": round(rel_ci, 6) if rel_ci is not None else None,
+        "stop_reason": stop_reason,
         "steady_window_s": steady_metrics["window_s"],
         "resources_and_power": steady_metrics["resources_and_power"],
         "spectrum": steady_metrics["spectrum"],
@@ -506,6 +529,7 @@ def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
         "blocked_due_to_spectrum": stats["blocked_due_to_spectrum"],
         "blocking_probability": stats["blocking_probability"],
         "relative_ci": stats["relative_ci"],
+        "stop_reason": stats["stop_reason"],
         "steady_window_s": stats["steady_window_s"],
         "resources_and_power": stats["resources_and_power"],
         "spectrum": stats["spectrum"],
