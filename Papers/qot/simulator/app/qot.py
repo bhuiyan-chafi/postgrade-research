@@ -697,7 +697,7 @@ def quality_of_transmission(
     if not node_candidates or bit_rate <= 0:
         return {
             "is_feasible": False,
-            "blocking_reason": "path",
+            "blocking_reason": "qot",
             "error": "No candidate paths or invalid bit rate.",
         }
 
@@ -728,7 +728,7 @@ def quality_of_transmission(
         if not modes:
             return {
                 "is_feasible": False,
-                "blocking_reason": "path",
+                "blocking_reason": "qot",
                 "error": f"No transceiver operational mode supports bit rate <= {bit_rate / 1e9:g} Gbps.",
             }
 
@@ -751,7 +751,7 @@ def quality_of_transmission(
         sys_margin = si_default.sys_margins
 
         skipped_for_spectrum = 0
-        skipped_for_path = 0
+        skipped_for_qot = 0
 
         for cand_mode in active_modes:
             cand_spacing = calculate_mode_spacing(
@@ -982,7 +982,7 @@ def quality_of_transmission(
                     mode_qot_feasible_count,
                 )
             else:
-                skipped_for_path += 1
+                skipped_for_qot += 1
 
         if skipped_for_spectrum > 0:
             return {
@@ -992,7 +992,7 @@ def quality_of_transmission(
             }
         return {
             "is_feasible": False,
-            "blocking_reason": "path",
+            "blocking_reason": "qot",
             "error": "No feasible transceiver mode satisfies transmission requirements.",
         }
 
