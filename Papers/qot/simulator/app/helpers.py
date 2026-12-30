@@ -547,7 +547,7 @@ def path_computation_and_qot(
             "selected_path": None,
             "selected_paths": [],
             "parallel_paths": [],
-            "blocking_reason": "path",
+            "blocking_reason": "qot",
         }
 
     shortest_hops = len(shortest_node_path) - 1
@@ -573,7 +573,7 @@ def path_computation_and_qot(
             "selected_path": None,
             "selected_paths": [],
             "parallel_paths": [],
-            "blocking_reason": "path",
+            "blocking_reason": "qot",
         }
 
     qot_result = quality_of_transmission(
@@ -591,7 +591,7 @@ def path_computation_and_qot(
     else:
         selected_paths = []
         selected_path = None
-        blocking_reason = qot_result.get("blocking_reason") or "path"
+        blocking_reason = qot_result.get("blocking_reason") or "qot"
 
     return {
         "source": src,
