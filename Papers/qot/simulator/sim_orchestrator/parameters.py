@@ -48,3 +48,41 @@ ci_threshold = 0.05  # 5% relative CI threshold
 z = 1.96       # 95% confidence level
 # 4x load with 2x parallel link following ICTON paper
 erlangs = [1500, 1300, 1100, 900, 700, 500]
+
+# Common Random Numbers (CRN) seed shared across Base, Fallback & GMRSA
+random_seed = 42
+
+# Traffic distribution profile: "uniform" (all weights = 1.0) | "gravity" (COST 266 metro population weights)
+traffic_profile = "uniform"
+
+# Metropolitan area population weights (millions) for the 28 COST 266 BT cities (Eurostat FUA / national stats)
+node_weights = {
+    "london": 14.3,
+    "paris": 12.4,
+    "madrid": 6.8,
+    "barcelona": 5.5,
+    "berlin": 5.3,
+    "milan": 5.0,
+    "rome": 4.3,
+    "athens": 3.6,
+    "hamburg": 3.3,
+    "warsaw": 3.1,
+    "budapest": 3.0,
+    "amsterdam": 2.9,
+    "munich": 2.9,
+    "vienna": 2.9,
+    "frankfurt": 2.7,
+    "brussels": 2.5,
+    "stockholm": 2.4,
+    "lyon": 2.3,
+    "prague": 2.2,
+    "copenhagen": 2.1,
+    "dublin": 2.1,
+    "glasgow": 1.8,
+    "belgrade": 1.7,
+    "zurich": 1.6,
+    "oslo": 1.5,
+    "bordeaux": 1.4,
+    "zagreb": 1.1,
+    "strasbourg": 0.9,
+}
