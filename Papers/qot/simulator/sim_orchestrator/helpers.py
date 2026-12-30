@@ -103,15 +103,34 @@ def provision_lightpath(
     src: str,
     dst: str,
     bitrate: float,
+    virtual_time: float = 0.0,
+    holding_time: Optional[float] = None,
 ) -> Dict[str, Any]:
-    return _api.post_json(
-        "/api/provision",
-        {"src": src, "dst": dst, "bitrate": bitrate},
-    )
+    payload: Dict[str, Any] = {
+        "src": src,
+        "dst": dst,
+        "bitrate": bitrate,
+        "virtual_time": float(virtual_time),
+    }
+    if holding_time is not None:
+        payload["holding_time"] = float(holding_time)
+    return _api.post_json("/api/provision", payload)
 
 
-def teardown_lightpath(channel_uuid: str) -> Dict[str, Any]:
-    return _api.post_json("/api/teardown", {"uuid": channel_uuid})
+def teardown_lightpath(
+    target_uuid: str,
+    event_type: str = "demand",
+    hold_gen: Optional[int] = None,
+    virtual_time: float = 0.0,
+) -> Dict[str, Any]:
+    payload: Dict[str, Any] = {
+        "uuid": target_uuid,
+        "event_type": event_type,
+        "virtual_time": float(virtual_time),
+    }
+    if hold_gen is not None:
+        payload["hold_gen"] = int(hold_gen)
+    return _api.post_json("/api/teardown", payload)
 
 
 def _resolve_active_bitrates() -> tuple[list[Any], list[float], str]:
@@ -133,7 +152,9 @@ def _resolve_active_bitrates() -> tuple[list[Any], list[float], str]:
 def _new_window_acc() -> Dict[str, Any]:
     return {
         "energy_j": 0.0,
+        "idle_energy_j": 0.0,
         "data_gbit": 0.0,
+        "transit_gbit": 0.0,
         "plug_s": 0.0,
         "occupied_fsu_s": 0.0,
         "peak_plugs": 0,
@@ -151,6 +172,8 @@ def _advance_integrator(
     active_occupied_fsus: int,
     trans_acc: Dict[str, Any],
     steady_acc: Dict[str, Any],
+    active_idle_power_w: float = 0.0,
+    active_transit_gbps: float = 0.0,
 ) -> None:
     if new_t <= prev_t:
         return
@@ -159,7 +182,9 @@ def _advance_integrator(
         dt_trans = seg_end - prev_t
         if dt_trans > 0.0:
             trans_acc["energy_j"] += active_power_w * dt_trans
+            trans_acc["idle_energy_j"] += active_idle_power_w * dt_trans
             trans_acc["data_gbit"] += active_bitrate_gbps * dt_trans
+            trans_acc["transit_gbit"] += active_transit_gbps * dt_trans
             trans_acc["plug_s"] += active_plugs * dt_trans
             trans_acc["occupied_fsu_s"] += active_occupied_fsus * dt_trans
             if active_plugs > trans_acc["peak_plugs"]:
@@ -171,7 +196,9 @@ def _advance_integrator(
         dt_steady = new_t - seg_start
         if dt_steady > 0.0:
             steady_acc["energy_j"] += active_power_w * dt_steady
+            steady_acc["idle_energy_j"] += active_idle_power_w * dt_steady
             steady_acc["data_gbit"] += active_bitrate_gbps * dt_steady
+            steady_acc["transit_gbit"] += active_transit_gbps * dt_steady
             steady_acc["plug_s"] += active_plugs * dt_steady
             steady_acc["occupied_fsu_s"] += active_occupied_fsus * dt_steady
             if active_plugs > steady_acc["peak_plugs"]:
@@ -186,7 +213,9 @@ def _summarize_window(
     total_network_fsus: int,
 ) -> Dict[str, Any]:
     energy_j = acc["energy_j"]
+    idle_energy_j = acc.get("idle_energy_j", 0.0)
     data_gbit = acc["data_gbit"]
+    transit_gbit = acc.get("transit_gbit", 0.0)
     plug_s = acc["plug_s"]
     occupied_fsu_s = acc["occupied_fsu_s"]
 
@@ -194,14 +223,17 @@ def _summarize_window(
         avg_plugs = plug_s / window_s
         avg_power_w = energy_j / window_s
         avg_throughput_gbps = data_gbit / window_s
+        avg_transit_gbps = transit_gbit / window_s
         avg_occupied_fsus = occupied_fsu_s / window_s
     else:
         avg_plugs = 0.0
         avg_power_w = 0.0
         avg_throughput_gbps = 0.0
+        avg_transit_gbps = 0.0
         avg_occupied_fsus = 0.0
 
     e_bit = (energy_j / data_gbit) if data_gbit > 0.0 else 0.0
+    idle_energy_pct = (idle_energy_j / energy_j) * 100.0 if energy_j > 0.0 else 0.0
     occupied_fsus_per_gbps = (occupied_fsu_s / data_gbit) if data_gbit > 0.0 else 0.0
     fsu_occ_pct = (
         (avg_occupied_fsus / total_network_fsus) * 100.0
@@ -211,6 +243,10 @@ def _summarize_window(
 
     return {
         "window_s": round(window_s, 2),
+        "idle_energy_j": round(idle_energy_j, 2),
+        "idle_energy_pct": round(idle_energy_pct, 2),
+        "total_transit_gbit": round(transit_gbit, 2),
+        "avg_transit_gbps": round(avg_transit_gbps, 2),
         "resources_and_power": {
             "avg_pluggables": round(avg_plugs, 2),
             "peak_pluggables": int(acc["peak_plugs"]),
@@ -334,10 +370,13 @@ def run_erlang_simulation(
     total_algo_time_ms = 0.0
     virtual_time = 0.0
     prev_time = 0.0
-    active_heap: list[tuple[float, str, int, float, float, int]] = []
+    active_heap: list[tuple[float, int, str, str, Dict[str, Any]]] = []
+    seq_id = 0
     active_plugs = 0
     active_power_w = 0.0
+    active_idle_power_w = 0.0
     active_bitrate_gbps = 0.0
+    active_transit_gbps = 0.0
     active_occupied_fsus = 0
     trans_acc = _new_window_acc()
     steady_acc = _new_window_acc()
@@ -358,6 +397,16 @@ def run_erlang_simulation(
         f"{int(br)}G": {"requests": 0, "blocked": 0}
         for br in parameters.bit_rates
     }
+    mode_counts: Dict[str, int] = {
+        "single_hop_groomed": 0,
+        "multi_hop_groomed": 0,
+        "hybrid_stitched": 0,
+        "new_big_pipe": 0,
+        "fallback": 0,
+    }
+    optical_pipe_setups = 0
+    idle_pipe_hits = 0
+    idle_pipe_timeouts = 0
     rel_ci: Optional[float] = None
     stop_reason = "ci_threshold"
 
@@ -365,17 +414,10 @@ def run_erlang_simulation(
         arrival_time = virtual_time + rng.expovariate(arrival_rate)
 
         while active_heap and active_heap[0][0] <= arrival_time:
-            (
-                end_time,
-                ch_uuid,
-                lp_plugs,
-                lp_power_w,
-                lp_bitrate_gbps,
-                lp_occupied_fsus,
-            ) = heapq.heappop(active_heap)
+            event_time, _, event_type, target_uuid, payload = heapq.heappop(active_heap)
             _advance_integrator(
                 prev_time,
-                end_time,
+                event_time,
                 transient_duration,
                 active_plugs,
                 active_power_w,
@@ -383,20 +425,79 @@ def run_erlang_simulation(
                 active_occupied_fsus,
                 trans_acc,
                 steady_acc,
+                active_idle_power_w=active_idle_power_w,
+                active_transit_gbps=active_transit_gbps,
             )
-            prev_time = end_time
-            teardown_lightpath(ch_uuid)
-            if active_heap:
-                active_plugs = max(0, active_plugs - lp_plugs)
-                active_power_w = max(0.0, round(active_power_w - lp_power_w, 6))
+            prev_time = event_time
+
+            if event_type == "DEMAND_END":
                 active_bitrate_gbps = max(
-                    0.0, round(active_bitrate_gbps - lp_bitrate_gbps, 6)
+                    0.0, round(active_bitrate_gbps - float(payload["bitrate_gbps"]), 6)
                 )
-                active_occupied_fsus = max(0, active_occupied_fsus - lp_occupied_fsus)
-            else:
+                active_transit_gbps = max(
+                    0.0, round(active_transit_gbps - float(payload["transit_gbps"]), 6)
+                )
+                td_res = teardown_lightpath(
+                    target_uuid,
+                    event_type="demand",
+                    virtual_time=event_time,
+                )
+                for rp_item in td_res.get("released_pipes") or []:
+                    active_plugs = max(0, active_plugs - int(rp_item.get("pluggable_count", 0)))
+                    active_power_w = max(
+                        0.0, round(active_power_w - float(rp_item.get("lightpath_power_w", 0.0)), 6)
+                    )
+                    active_occupied_fsus = max(
+                        0, active_occupied_fsus - int(rp_item.get("occupied_fsus", 0))
+                    )
+                idle_added = float(td_res.get("idle_power_added_w") or 0.0)
+                if idle_added > 0.0:
+                    active_idle_power_w = min(
+                        active_power_w,
+                        round(active_idle_power_w + idle_added, 6),
+                    )
+                for ho in td_res.get("scheduled_holdoffs") or []:
+                    seq_id += 1
+                    heapq.heappush(
+                        active_heap,
+                        (
+                            float(ho["teardown_time"]),
+                            seq_id,
+                            "PIPE_TEARDOWN",
+                            str(ho["channel_uuid"]),
+                            {"hold_gen": int(ho["hold_gen"])},
+                        ),
+                    )
+            elif event_type == "PIPE_TEARDOWN":
+                td_res = teardown_lightpath(
+                    target_uuid,
+                    event_type="pipe",
+                    hold_gen=int(payload["hold_gen"]),
+                    virtual_time=event_time,
+                )
+                if not td_res.get("skipped_reused", False):
+                    for rp_item in td_res.get("released_pipes") or []:
+                        active_plugs = max(0, active_plugs - int(rp_item.get("pluggable_count", 0)))
+                        active_power_w = max(
+                            0.0, round(active_power_w - float(rp_item.get("lightpath_power_w", 0.0)), 6)
+                        )
+                        active_occupied_fsus = max(
+                            0, active_occupied_fsus - int(rp_item.get("occupied_fsus", 0))
+                        )
+                    idle_removed = float(td_res.get("idle_power_removed_w") or 0.0)
+                    active_idle_power_w = max(
+                        0.0,
+                        min(active_power_w, round(active_idle_power_w - idle_removed, 6)),
+                    )
+                    if event_time >= transient_duration:
+                        idle_pipe_timeouts += 1
+
+            if not active_heap:
                 active_plugs = 0
                 active_power_w = 0.0
+                active_idle_power_w = 0.0
                 active_bitrate_gbps = 0.0
+                active_transit_gbps = 0.0
                 active_occupied_fsus = 0
 
         _advance_integrator(
@@ -409,6 +510,8 @@ def run_erlang_simulation(
             active_occupied_fsus,
             trans_acc,
             steady_acc,
+            active_idle_power_w=active_idle_power_w,
+            active_transit_gbps=active_transit_gbps,
         )
         virtual_time = arrival_time
         prev_time = arrival_time
@@ -433,40 +536,78 @@ def run_erlang_simulation(
 
         # Draw holding time unconditionally before provisioning so CRN streams stay synchronized across branches
         duration = rng.expovariate(holding_rate)
-        res = provision_lightpath(src, dst, bitrate)
+        res = provision_lightpath(
+            src,
+            dst,
+            bitrate,
+            virtual_time=virtual_time,
+            holding_time=duration,
+        )
         total_algo_time_ms += float(res.get("algo_time_ms") or 0.0)
 
         if res.get("status") == "SUCCESS":
-            sa = res["spectrum_assignment"]
+            sa = res.get("spectrum_assignment") or {}
             resources = res.get("resources") or {}
-            ch_uuid = sa["channel_uuid"]
-            lp_plugs = int(
-                sa.get("pluggable_count", resources.get("pluggable_count", 2))
+            gmrsa_info = res.get("gmrsa") or {}
+            phys_delta = gmrsa_info.get("physical_delta") or {}
+
+            demand_uuid = str(
+                gmrsa_info.get("demand_uuid")
+                or res.get("channel_uuid")
+                or sa.get("channel_uuid")
             )
-            lp_power_w = float(
-                sa.get("lightpath_power_w", resources.get("lightpath_power_w", 0.0))
+            delta_plugs = int(
+                phys_delta.get(
+                    "pluggable_count",
+                    sa.get("pluggable_count", resources.get("pluggable_count", 0)),
+                )
             )
-            lp_occupied_fsus = int(
-                sa.get("occupied_fsus", resources.get("occupied_fsus", 0))
+            delta_power_w = float(
+                phys_delta.get(
+                    "lightpath_power_w",
+                    sa.get("lightpath_power_w", resources.get("lightpath_power_w", 0.0)),
+                )
             )
-            lp_bitrate_gbps = float(
-                (res.get("demand") or {}).get("requested_bitrate_gbps", bitrate)
+            delta_fsus = int(
+                phys_delta.get(
+                    "occupied_fsus",
+                    sa.get("occupied_fsus", resources.get("occupied_fsus", 0)),
+                )
             )
+            idle_cancelled_w = float(gmrsa_info.get("idle_power_cancelled_w") or 0.0)
+            delivered_gbps = float(
+                (res.get("demand") or {}).get(
+                    "delivered_bitrate_gbps",
+                    (res.get("demand") or {}).get("requested_bitrate_gbps", bitrate),
+                )
+            )
+            transit_gbps = float(gmrsa_info.get("transit_gbps") or 0.0)
+
+            seq_id += 1
             heapq.heappush(
                 active_heap,
                 (
                     virtual_time + duration,
-                    ch_uuid,
-                    lp_plugs,
-                    lp_power_w,
-                    lp_bitrate_gbps,
-                    lp_occupied_fsus,
+                    seq_id,
+                    "DEMAND_END",
+                    demand_uuid,
+                    {
+                        "bitrate_gbps": delivered_gbps,
+                        "transit_gbps": transit_gbps,
+                    },
                 ),
             )
-            active_plugs += lp_plugs
-            active_power_w = round(active_power_w + lp_power_w, 6)
-            active_bitrate_gbps = round(active_bitrate_gbps + lp_bitrate_gbps, 6)
-            active_occupied_fsus += lp_occupied_fsus
+            active_plugs += delta_plugs
+            active_power_w = round(active_power_w + delta_power_w, 6)
+            if idle_cancelled_w > 0.0:
+                active_idle_power_w = max(
+                    0.0,
+                    min(active_power_w, round(active_idle_power_w - idle_cancelled_w, 6)),
+                )
+            active_bitrate_gbps = round(active_bitrate_gbps + delivered_gbps, 6)
+            active_transit_gbps = round(active_transit_gbps + transit_gbps, 6)
+            active_occupied_fsus += delta_fsus
+
             target_acc = (
                 trans_acc if virtual_time < transient_duration else steady_acc
             )
@@ -474,6 +615,14 @@ def run_erlang_simulation(
                 target_acc["peak_plugs"] = active_plugs
             if active_power_w > target_acc["peak_power_w"]:
                 target_acc["peak_power_w"] = active_power_w
+
+            if virtual_time >= transient_duration:
+                pmode = str(gmrsa_info.get("provision_mode") or "fallback")
+                if pmode not in mode_counts:
+                    mode_counts[pmode] = 0
+                mode_counts[pmode] += 1
+                optical_pipe_setups += len(gmrsa_info.get("new_pipes") or [])
+                idle_pipe_hits += int(gmrsa_info.get("idle_hits") or 0)
 
         if virtual_time < transient_duration:
             transient_requests += 1
@@ -585,6 +734,23 @@ def run_erlang_simulation(
     steady_metrics = _summarize_window(
         steady_acc, steady_window_s, total_network_fsus
     )
+    setups_per_accepted = (
+        round(optical_pipe_setups / provisioned, 6) if provisioned > 0 else 0.0
+    )
+    gmrsa_metrics = {
+        "single_hop_groomed": int(mode_counts["single_hop_groomed"]),
+        "multi_hop_groomed": int(mode_counts["multi_hop_groomed"]),
+        "hybrid_stitched": int(mode_counts["hybrid_stitched"]),
+        "new_big_pipe": int(mode_counts["new_big_pipe"]),
+        "fallback": int(mode_counts["fallback"]),
+        "optical_pipe_setups": int(optical_pipe_setups),
+        "setups_per_accepted_demand": setups_per_accepted,
+        "idle_pipe_hits": int(idle_pipe_hits),
+        "idle_pipe_timeouts": int(idle_pipe_timeouts),
+        "idle_energy_pct": steady_metrics["idle_energy_pct"],
+        "total_transit_gbit": steady_metrics["total_transit_gbit"],
+        "avg_transit_gbps": steady_metrics["avg_transit_gbps"],
+    }
 
     return {
         "erlang": erlang,
@@ -608,6 +774,7 @@ def run_erlang_simulation(
         "steady_window_s": steady_metrics["window_s"],
         "resources_and_power": steady_metrics["resources_and_power"],
         "spectrum": steady_metrics["spectrum"],
+        "gmrsa": gmrsa_metrics,
         "transient_metrics": transient_metrics,
     }
 
@@ -652,6 +819,7 @@ def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
         "steady_window_s": stats["steady_window_s"],
         "resources_and_power": stats["resources_and_power"],
         "spectrum": stats["spectrum"],
+        "gmrsa": stats["gmrsa"],
     }
     with open(output_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, indent=4) + "\n\n")

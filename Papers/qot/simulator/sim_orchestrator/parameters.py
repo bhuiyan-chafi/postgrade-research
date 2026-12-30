@@ -49,6 +49,14 @@ z = 1.96       # 95% confidence level
 # 4x load with 2x parallel link following ICTON paper
 erlangs = [1500, 1300, 1100, 900, 700, 500]
 
+# GMRSA dynamic virtual-pipe & adaptive idle hold-off configuration
+grooming_pipe_capacities = [400]
+enable_multi_hop = True
+enable_hybrid_stitching = True
+hold_off_mode = "adaptive"  # "none" | "fixed" | "adaptive"
+idle_hold_off = 10  # fixed timeout / initial seed before 2nd arrival (0.167 H, virtual seconds)
+cold_pair_threshold = initial_holding_time / 2  # Little's Law threshold T_cold = H/2 = 30.0 s
+
 # Common Random Numbers (CRN) seed shared across Base, Fallback & GMRSA
 random_seed = 42
 

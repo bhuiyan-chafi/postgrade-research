@@ -1,10 +1,12 @@
 import logging
 import itertools
+import time
 import uuid
 from typing import Dict, List, Optional, Any, Tuple
 import networkx as nx
 
 from . import db
+from . import gmrsa
 from .enums import (
     min_slot_granularity,
     slots,
@@ -112,6 +114,7 @@ def create_graph_networkx() -> nx.MultiGraph:
 
 def update_graph_from_db() -> nx.MultiGraph:
     global TOPOLOGY_GRAPH
+    gmrsa.reset_gmrsa_state()
     if TOPOLOGY_GRAPH is None:
         graph = create_graph_networkx()
         build_link_hash_map(graph)
@@ -522,22 +525,55 @@ def _attach_path_qots(
     return attached
 
 
+def get_sorted_node_candidates(
+    src: str,
+    dst: str,
+    extra_node_path: Optional[List[str]] = None,
+) -> Tuple[int, List[Dict[str, Any]]]:
+    G = TOPOLOGY_GRAPH
+    if G is None:
+        raise ValueError("NetworkX graph is not initialized.")
+    if src not in G or dst not in G:
+        raise ValueError(
+            f"Source/Destination node '{src}/{dst}' not found in topology graph."
+        )
+
+    try:
+        shortest_node_path = nx.shortest_path(G, source=src, target=dst)
+    except nx.NetworkXNoPath:
+        return 0, []
+
+    shortest_hops = len(shortest_node_path) - 1
+    max_hops = shortest_hops + 1
+    simple_G = nx.Graph(G)
+    node_paths = list(
+        nx.all_simple_paths(simple_G, source=src, target=dst, cutoff=max_hops)
+    )
+    if (
+        extra_node_path
+        and len(extra_node_path) >= 2
+        and extra_node_path[0] == src
+        and extra_node_path[-1] == dst
+        and all(
+            simple_G.has_edge(extra_node_path[i], extra_node_path[i + 1])
+            for i in range(len(extra_node_path) - 1)
+        )
+        and extra_node_path not in node_paths
+    ):
+        node_paths.append(list(extra_node_path))
+
+    return shortest_hops, _build_sorted_node_candidates(G, node_paths)
+
+
 def path_computation_and_qot(
     src: str,
     dst: str,
     bit_rate: float = 0,
 ) -> Dict[str, Any]:
-    G = TOPOLOGY_GRAPH
-    if G is None:
-        raise ValueError("NetworkX graph is not initialized.")
-
-    if src not in G or dst not in G:
-        raise ValueError(
-            f"Source/Destination node '{src}/{dst}' not found in topology graph.")
-
-    try:
-        shortest_node_path = nx.shortest_path(G, source=src, target=dst)
-    except nx.NetworkXNoPath:
+    shortest_hops, node_candidates = get_sorted_node_candidates(src, dst)
+    max_hops = shortest_hops + 1
+    node_paths = [c["node_path"] for c in node_candidates]
+    if not node_candidates:
         return {
             "source": src,
             "destination": dst,
@@ -550,13 +586,6 @@ def path_computation_and_qot(
             "blocking_reason": "qot",
         }
 
-    shortest_hops = len(shortest_node_path) - 1
-    max_hops = shortest_hops + 1
-    simple_G = nx.Graph(G)
-    node_paths = list(nx.all_simple_paths(
-        simple_G, source=src, target=dst, cutoff=max_hops))
-    node_candidates = _build_sorted_node_candidates(G, node_paths)
-    node_paths = [c["node_path"] for c in node_candidates]
     logger.info(
         "%d node paths within %d hops:",
         len(node_candidates),
@@ -704,8 +733,10 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
         "status": "active",
     }
     # db update
+    db_t0 = time.perf_counter()
     channel_uuid = db.commit_lightpath(
         staged_bitmaps, channel_data, path_records)
+    db_commit_ms = round((time.perf_counter() - db_t0) * 1000.0, 4)
 
     for link_id, new_bitmap in staged_bitmaps.items():
         edge_data = staged_edges[link_id]
@@ -737,6 +768,7 @@ def spectrum_assignment(selected_paths: List[Dict[str, Any]]) -> Dict[str, Any]:
         "pluggable_count": pluggable_count,
         "lightpath_power_w": lightpath_power_w,
         "paths": path_records,
+        "_db_commit_ms": db_commit_ms,
     }
 
 
@@ -805,4 +837,46 @@ def teardown_lightpath(channel_uuid: str) -> Dict[str, Any]:
         )
         link_hash_map[l_key] = new_bitmap
 
-    return {"released": True, "channel_uuid": channel_uuid}
+    released_occupied_fsus = sum(
+        int(rec["slots"]) * max(0, len(rec["path"]) - 1)
+        for rec in lp_data["paths"]
+    )
+    released_plugs = 2 * len(lp_data["paths"])
+    return {
+        "released": True,
+        "channel_uuid": channel_uuid,
+        "occupied_fsus": released_occupied_fsus,
+        "pluggable_count": released_plugs,
+    }
+
+
+def provision_gmrsa(
+    src: str,
+    dst: str,
+    bitrate_gbps: float,
+    virtual_time: float = 0.0,
+    holding_time: Optional[float] = None,
+) -> Dict[str, Any]:
+    return gmrsa.provision_gmrsa(
+        src=src,
+        dst=dst,
+        bitrate_gbps=bitrate_gbps,
+        virtual_time=virtual_time,
+        holding_time=holding_time,
+    )
+
+
+def teardown_demand(demand_uuid: str, virtual_time: float = 0.0) -> Dict[str, Any]:
+    return gmrsa.teardown_demand(demand_uuid=demand_uuid, virtual_time=virtual_time)
+
+
+def teardown_idle_pipe(
+    channel_uuid: str,
+    hold_gen: int,
+    virtual_time: float = 0.0,
+) -> Dict[str, Any]:
+    return gmrsa.teardown_idle_pipe(
+        channel_uuid=channel_uuid,
+        hold_gen=hold_gen,
+        virtual_time=virtual_time,
+    )

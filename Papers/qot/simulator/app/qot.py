@@ -128,6 +128,24 @@ def log_lazy_cache_stats(erlang: Optional[Any] = None) -> Dict[str, Dict[str, An
             "entries": entries,
             "bytes": size_bytes,
         }
+    from . import gmrsa
+
+    gmrsa_summary = gmrsa.get_gmrsa_cache_summary()
+    logger.info(
+        "%sCache _GMRSA_CACHE: pairs=%d total_pipes=%d active_pipes=%d idle_pipes=%d active_demands=%d pair_stats=%d (%d bytes)",
+        prefix,
+        gmrsa_summary["pairs"],
+        gmrsa_summary["total_pipes"],
+        gmrsa_summary["active_pipes"],
+        gmrsa_summary["idle_pipes"],
+        gmrsa_summary["active_demands"],
+        gmrsa_summary["pair_stats_entries"],
+        gmrsa_summary["bytes"],
+    )
+    summary["_GMRSA_CACHE"] = {
+        "entries": gmrsa_summary["total_pipes"],
+        **gmrsa_summary,
+    }
     return summary
 
 
@@ -998,6 +1016,294 @@ def quality_of_transmission(
 
     except Exception as exc:
         logger.error("QoT evaluation failed: %s", exc, exc_info=True)
+        return {
+            "is_feasible": False,
+            "error": str(exc),
+        }
+
+
+def evaluate_big_pipe_segment_qot(
+    node_candidates: List[Dict[str, Any]],
+    spectrum_checker: Callable[..., Optional[Dict[str, Any]]],
+    slot_stager: Callable[[Dict[str, Any], int, int, Dict[str, int]], None],
+    requested_bit_rate: float,
+    eligible_capacities_gbps: List[Any],
+    staged_bitmaps: Optional[Dict[str, int]] = None,
+) -> Dict[str, Any]:
+    """Check-only single-carrier big-pipe probe reusing matrix reduction + lazy QoT.
+
+    Stages slots into caller's temporary staged_bitmaps on success with zero DB or
+    link_hash_map mutation. Iterates eligible_capacities_gbps highest-first.
+    """
+    if not node_candidates or requested_bit_rate <= 0 or not eligible_capacities_gbps:
+        return {
+            "is_feasible": False,
+            "blocking_reason": "qot",
+            "error": "No candidate paths or eligible pipe capacities.",
+        }
+
+    local_staged = staged_bitmaps if staged_bitmaps is not None else {}
+    first_node_path = node_candidates[0].get("node_path", [])
+    source = first_node_path[0]
+    destination = first_node_path[-1]
+
+    req_gbps = float(requested_bit_rate) / 1e9
+    ordered_caps = sorted(
+        {
+            round(float(cap), 6)
+            for cap in eligible_capacities_gbps
+            if float(cap) * 1e9 + 1e-3 >= requested_bit_rate
+        },
+        reverse=True,
+    )
+    if not ordered_caps:
+        return {
+            "is_feasible": False,
+            "blocking_reason": "qot",
+            "error": f"No eligible pipe capacity >= {req_gbps:g} Gbps.",
+        }
+
+    logger.info(
+        "Evaluating big-pipe segment QoT for %s -> %s (client=%gG, caps=%s)",
+        source,
+        destination,
+        req_gbps,
+        ordered_caps,
+    )
+    eqpt_path = get_eqpt_config_path()
+
+    try:
+        sim_equipment = _load_equipment(eqpt_path)
+        trx_type = _get_terminal_device()
+        if trx_type not in sim_equipment["Transceiver"]:
+            raise ValueError(
+                f"Transceiver model '{trx_type}' not found in eqpt_config.json."
+            )
+
+        si_default = sim_equipment["SI"]["default"]
+        ref_spacing = float(si_default.spacing)
+        si_f_min = float(si_default.f_min)
+        si_f_max = float(si_default.f_max)
+        power_watts = dbm2watt(si_default.power_dbm)
+        tx_power_watts = dbm2watt(
+            si_default.tx_power_dbm if si_default.tx_power_dbm is not None else si_default.power_dbm
+        )
+        sys_margin = si_default.sys_margins
+
+        all_modes = sim_equipment["Transceiver"][trx_type].mode
+        skipped_for_spectrum = 0
+        skipped_for_qot = 0
+
+        for cap_gbps in ordered_caps:
+            cap_hz = float(cap_gbps) * 1e9
+            matching_modes = sorted(
+                (
+                    m
+                    for m in all_modes
+                    if abs(float(m.get("bit_rate", 0.0)) - cap_hz) <= 1e3
+                ),
+                key=lambda m: (float(m.get("baud_rate", 0.0)), float(m.get("OSNR", 0.0))),
+            )
+            if not matching_modes:
+                skipped_for_qot += 1
+                continue
+
+            for cand_mode in matching_modes:
+                cand_spacing = calculate_mode_spacing(
+                    cand_mode,
+                    min_commercial_spacing=ref_spacing,
+                )
+                cand_m_slots = max(
+                    1, int(round(cand_spacing / min_slot_granularity))
+                )
+                cand_format = cand_mode.get("format", "unknown")
+                cand_bit_rate = float(cand_mode.get("bit_rate", cap_hz))
+                cand_baud_rate = float(
+                    cand_mode.get("baud_rate", si_default.baud_rate)
+                )
+                cand_roll_off = float(
+                    cand_mode.get("roll_off", si_default.roll_off)
+                )
+                cand_tx_osnr = float(
+                    cand_mode.get("tx_osnr", si_default.tx_osnr)
+                )
+                cand_min_osnr = float(cand_mode.get("OSNR", 0.0))
+                mode_qot_feasible_count = 0
+
+                for cand in probe_qot_on_node_candidates_for_mode(
+                    node_candidates=node_candidates,
+                    source=source,
+                    destination=destination,
+                    bit_rate=cap_hz,
+                    sim_equipment=sim_equipment,
+                    trx_type=trx_type,
+                    cand_mode=cand_mode,
+                    cand_spacing=cand_spacing,
+                    cand_m_slots=cand_m_slots,
+                    cand_format=cand_format,
+                    cand_bit_rate=cand_bit_rate,
+                    cand_baud_rate=cand_baud_rate,
+                    cand_roll_off=cand_roll_off,
+                    cand_tx_osnr=cand_tx_osnr,
+                    cand_min_osnr=cand_min_osnr,
+                    ref_spacing=ref_spacing,
+                    si_f_min=si_f_min,
+                    si_f_max=si_f_max,
+                    power_watts=power_watts,
+                    tx_power_watts=tx_power_watts,
+                    sys_margin=sys_margin,
+                ):
+                    mode_qot_feasible_count += 1
+                    min_start = 0
+
+                    while True:
+                        resolved = spectrum_checker(
+                            node_path=cand["node_path"],
+                            required_slots=cand_m_slots,
+                            path_id=cand["path_id"],
+                            staged_bitmaps=local_staged,
+                            min_starting_index=min_start,
+                        )
+                        if resolved is None:
+                            break
+
+                        s = int(resolved["starting_index"])
+                        starting_freq_hz = grid_f_min + s * min_slot_granularity
+                        central_freq_hz = (
+                            grid_f_min + (s + cand_m_slots / 2.0) * min_slot_granularity
+                        )
+                        cand_alloc = {
+                            "path": resolved,
+                            "starting_index": s,
+                            "starting_frequency_hz": starting_freq_hz,
+                            "central_frequency_hz": central_freq_hz,
+                            "starting_frequency_thz": round(starting_freq_hz / 1e12, 4),
+                            "central_frequency_thz": round(central_freq_hz / 1e12, 4),
+                        }
+                        eval_res = _evaluate_single_path_gnpy(
+                            alloc=cand_alloc,
+                            path_index=1,
+                            total_paths=1,
+                            source=source,
+                            destination=destination,
+                            bit_rate=cap_hz,
+                            sim_equipment=sim_equipment,
+                            trx_type=trx_type,
+                            cand_mode=cand_mode,
+                            cand_spacing=cand_spacing,
+                            cand_format=cand_format,
+                            cand_bit_rate=cand_bit_rate,
+                            cand_baud_rate=cand_baud_rate,
+                            cand_roll_off=cand_roll_off,
+                            cand_tx_osnr=cand_tx_osnr,
+                            cand_min_osnr=cand_min_osnr,
+                            ref_spacing=ref_spacing,
+                            si_f_min=si_f_min,
+                            si_f_max=si_f_max,
+                            power_watts=power_watts,
+                            tx_power_watts=tx_power_watts,
+                            sys_margin=sys_margin,
+                            log_result=True,
+                        )
+                        if eval_res is None:
+                            min_start = s + 1
+                            continue
+
+                        pq, mode_meta = eval_res
+                        if not pq["is_feasible"]:
+                            min_start = s + 1
+                            continue
+
+                        slot_stager(resolved, s, cand_m_slots, local_staged)
+                        selected_format = mode_meta["format"]
+                        selected_bitrate = mode_meta["bit_rate"]
+                        selected_baud_rate = mode_meta["baud_rate"]
+                        selected_roll_off = mode_meta["roll_off"]
+                        selected_min_osnr = mode_meta["min_osnr"]
+                        propagated_nch = mode_meta["propagated_nch"]
+                        module_power_w = round(float(mode_meta.get("power_max_w", 0.0)), 2)
+                        pluggable_count = 2
+                        lightpath_power_w = round(pluggable_count * module_power_w, 2)
+                        signal_bw = selected_baud_rate * (1.0 + selected_roll_off)
+                        effective_spacing_ghz = cand_spacing / 1e9
+                        required_threshold = selected_min_osnr + sys_margin
+
+                        mode_result: Dict[str, Any] = {
+                            "is_feasible": True,
+                            "pipe_capacity_gbps": round(float(cap_gbps), 2),
+                            "requested_bit_rate_gbps": round(float(cap_gbps), 2),
+                            "client_requested_bit_rate_gbps": round(req_gbps, 2),
+                            "source": source,
+                            "destination": destination,
+                            "selected_mode": {
+                                "format": selected_format,
+                                "achieved_bit_rate_hz": selected_bitrate,
+                                "achieved_bit_rate_gbps": round(selected_bitrate / 1e9, 2),
+                                "baud_rate_gbaud": round(selected_baud_rate / 1e9, 2),
+                                "signal_bandwidth_ghz": round(signal_bw / 1e9, 2),
+                                "min_required_osnr_db": round(selected_min_osnr, 2),
+                                "system_margin_db": round(sys_margin, 2),
+                                "required_gsnr_threshold_db": round(required_threshold, 2),
+                                "module_power_w": module_power_w,
+                            },
+                            "spectrum_allocation": {
+                                "optical_band": band.upper(),
+                                "slot_granularity_ghz": round(min_slot_granularity / 1e9, 2),
+                                "m_slots": cand_m_slots,
+                                "total_channel_width_ghz": round(effective_spacing_ghz, 2),
+                                "propagation_spacing_ghz": round(cand_spacing / 1e9, 2),
+                                "propagated_channels": propagated_nch,
+                                "starting_index": pq["starting_index"],
+                                "starting_frequency_thz": pq["starting_frequency_thz"],
+                                "central_frequency_thz": pq["central_frequency_thz"],
+                            },
+                            "metrics": {
+                                "final_gsnr_01nm_db": round(pq["final_gsnr_01nm_db"], 2),
+                                "final_osnr_ase_01nm_db": round(pq["final_osnr_ase_01nm_db"], 2),
+                                "snr_margin_db": round(pq["snr_margin_db"], 2),
+                                "required_transceivers": 1,
+                                "pluggable_count": pluggable_count,
+                                "lightpath_power_w": lightpath_power_w,
+                                "chromatic_dispersion_ps_per_nm": round(pq["chromatic_dispersion_ps_per_nm"], 2),
+                                "pmd_ps": round(pq["pmd_ps"], 2),
+                                "latency_ms": round(pq["latency_ms"], 3),
+                            },
+                            "paths_qot": [pq],
+                            "path_elements_count": pq["path_elements_count"],
+                            "path_sequence": pq["path_sequence"],
+                            "_resolved_paths": [resolved],
+                        }
+                        logger.info(
+                            "Big-pipe segment feasible: %s->%s cap=%gG mode=%s start=%d slots=%d power_w=%.2f",
+                            source,
+                            destination,
+                            cap_gbps,
+                            selected_format,
+                            pq["starting_index"],
+                            cand_m_slots,
+                            lightpath_power_w,
+                        )
+                        return mode_result
+
+                if mode_qot_feasible_count > 0:
+                    skipped_for_spectrum += 1
+                else:
+                    skipped_for_qot += 1
+
+        if skipped_for_spectrum > 0:
+            return {
+                "is_feasible": False,
+                "blocking_reason": "spectrum",
+                "error": "No contiguous spectrum slots available for any QoT-feasible big-pipe mode.",
+            }
+        return {
+            "is_feasible": False,
+            "blocking_reason": "qot",
+            "error": "No single-carrier big-pipe mode satisfies QoT requirements.",
+        }
+
+    except Exception as exc:
+        logger.error("Big-pipe segment QoT evaluation failed: %s", exc, exc_info=True)
         return {
             "is_feasible": False,
             "error": str(exc),

@@ -187,29 +187,58 @@ def api_provision():
         bitrate_gbps = 0.0
         src = ""
         dst = ""
+        virtual_time = 0.0
+        holding_time = None
         if request.method == "POST":
             data = request.get_json(silent=True) or {}
             bitrate_gbps = float(data.get("bitrate", 0))
-            src = data.get("src", "")
-            dst = data.get("dst", "")
+            src = str(data.get("src", "")).strip()
+            dst = str(data.get("dst", "")).strip()
+            virtual_time = float(data.get("virtual_time", 0.0) or 0.0)
+            raw_hold = data.get("holding_time")
+            holding_time = float(raw_hold) if raw_hold is not None else None
         if not src or not dst or bitrate_gbps <= 0:
             return jsonify({"status": "FAILED", "error": "Invalid src, dst, or bitrate."}), 400
 
-        bitrate = float(bitrate_gbps) * 1e9
-        logger.info(f"==> Simulating for {src}->{dst} with {bitrate_gbps}Gbps")
+        logger.info(
+            "==> Simulating for %s->%s with %sGbps (t=%s)",
+            src,
+            dst,
+            bitrate_gbps,
+            virtual_time,
+        )
         algo_t0 = time.perf_counter()
-        path_result = helpers.path_computation_and_qot(
+        gmrsa_res = helpers.provision_gmrsa(
             src=src,
             dst=dst,
-            bit_rate=bitrate,
+            bitrate_gbps=bitrate_gbps,
+            virtual_time=virtual_time,
+            holding_time=holding_time,
         )
-        algo_time_ms = round((time.perf_counter() - algo_t0) * 1000.0, 4)
+        raw_ms = (time.perf_counter() - algo_t0) * 1000.0
+        db_ms = float(gmrsa_res.pop("_db_commit_ms", 0.0) or 0.0)
+        algo_time_ms = round(max(0.0001, raw_ms - db_ms), 4)
 
-        selected_paths = path_result.get("selected_paths", [])
-        if not selected_paths:
-            blocking_reason = path_result.get("blocking_reason") or "qot"
+        gmrsa_block = {
+            "provision_mode": gmrsa_res.get("provision_mode"),
+            "demand_uuid": gmrsa_res.get("demand_uuid"),
+            "reused_pipes": gmrsa_res.get("reused_pipes", []),
+            "new_pipes": gmrsa_res.get("new_pipes", []),
+            "logical_hops": int(gmrsa_res.get("logical_hops", 0)),
+            "transit_gbps": float(gmrsa_res.get("transit_gbps", 0.0)),
+            "idle_hits": int(gmrsa_res.get("idle_hits", 0)),
+            "idle_power_cancelled_w": float(gmrsa_res.get("idle_power_cancelled_w", 0.0)),
+            "physical_delta": gmrsa_res.get("physical_delta") or {
+                "pluggable_count": 0,
+                "lightpath_power_w": 0.0,
+                "occupied_fsus": 0,
+            },
+        }
+
+        if gmrsa_res.get("status") != "SUCCESS":
+            blocking_reason = gmrsa_res.get("blocking_reason") or "qot"
             failed_uuid = db.record_failed_lightpath(src, dst, bitrate_gbps)
-            err_msg = (
+            err_msg = gmrsa_res.get("error") or (
                 f"No contiguous spectrum slots available between '{src}' and '{dst}'."
                 if blocking_reason == "spectrum"
                 else f"No QoT-feasible path found between '{src}' and '{dst}'."
@@ -218,69 +247,26 @@ def api_provision():
                 "status": "FAILED",
                 "blocking_reason": blocking_reason,
                 "channel_uuid": failed_uuid,
+                "gmrsa": gmrsa_block,
                 "algo_time_ms": algo_time_ms,
                 "error": err_msg,
             })
 
-        qot_data = selected_paths[0].get("qot", {})
-        sim_status = "SUCCESS" if qot_data.get(
-            "is_feasible") and not qot_data.get("error") else "FAILED"
-        blocking_reason = (
-            None
-            if sim_status == "SUCCESS"
-            else (path_result.get("blocking_reason") or "qot")
-        )
-
-        sa_result = None
-        if sim_status == "SUCCESS":
-            sa_result = helpers.spectrum_assignment(selected_paths)
-            if not sa_result.get("allocated"):
-                sim_status = "FAILED"
-                blocking_reason = "spectrum"
-
-        failed_uuid = None
-        if sim_status == "FAILED":
-            failed_uuid = db.record_failed_lightpath(src, dst, bitrate_gbps)
-
-        resources_summary = None
-        if sim_status == "SUCCESS" and sa_result:
-            lp_power_w = float(sa_result["lightpath_power_w"])
-            lp_occupied_fsus = int(sa_result["occupied_fsus"])
-            resources_summary = {
-                "pluggable_count": int(sa_result["pluggable_count"]),
-                "lightpath_power_w": lp_power_w,
-                "occupied_fsus": lp_occupied_fsus,
-                "delivered_bitrate_gbps": float(bitrate_gbps),
-                "energy_per_bit_w_per_gbps": round(lp_power_w / bitrate_gbps, 6),
-                "occupied_fsus_per_gbps": round(lp_occupied_fsus / bitrate_gbps, 6),
-            }
-
         simulation_payload = {
-            "status": sim_status,
-            "blocking_reason": blocking_reason,
-            "channel_uuid": (
-                sa_result.get(
-                    "channel_uuid") if sim_status == "SUCCESS" and sa_result else failed_uuid
-            ),
+            "status": "SUCCESS",
+            "blocking_reason": None,
+            "channel_uuid": gmrsa_res["channel_uuid"],
             "demand": {
                 "source": src,
                 "destination": dst,
-                "requested_bitrate_gbps": float(bitrate_gbps)
+                "requested_bitrate_gbps": float(bitrate_gbps),
+                "delivered_bitrate_gbps": float(gmrsa_res["delivered_bitrate_gbps"]),
             },
-            "paths": [
-                {
-                    "path_id": p.get("path_id"),
-                    "node_path": p.get("node_path"),
-                    "hops_count": p.get("hops_count"),
-                    "total_length_km": p.get("total_length"),
-                    "bottleneck_slots": p.get("bottleneck_slots"),
-                    "hops": p.get("hops", [])
-                }
-                for p in selected_paths
-            ],
-            "qot": qot_data,
-            "spectrum_assignment": sa_result,
-            "resources": resources_summary,
+            "paths": gmrsa_res["paths"],
+            "qot": gmrsa_res["qot"],
+            "spectrum_assignment": gmrsa_res["spectrum_assignment"],
+            "resources": gmrsa_res["resources"],
+            "gmrsa": gmrsa_block,
             "algo_time_ms": algo_time_ms,
         }
 
@@ -295,17 +281,56 @@ def api_provision():
 @bp.route("/api/teardown", methods=["POST"])
 def api_teardown():
     data = request.get_json(silent=True) or {}
-    channel_uuid = str(data.get("uuid", "")).strip()
+    target_uuid = str(data.get("uuid", "")).strip()
     try:
-        UUID(channel_uuid)
+        UUID(target_uuid)
     except ValueError:
         return jsonify({"status": "FAILED", "error": "Invalid lightpath UUID."}), 400
 
+    event_type = str(data.get("event_type", "demand")).strip().lower()
+    if event_type not in ("demand", "pipe"):
+        return jsonify({"status": "FAILED", "error": f"Invalid event_type '{event_type}'."}), 400
+
     try:
-        res = helpers.teardown_lightpath(channel_uuid)
-        if not res.get("released"):
-            code = 404 if res.get("not_found") else 400
-            return jsonify({"status": "FAILED", "error": res.get("error")}), code
-        return jsonify({"status": "SUCCESS", "channel_uuid": channel_uuid})
+        virtual_time = float(data.get("virtual_time", 0.0) or 0.0)
+        if event_type == "pipe":
+            raw_gen = data.get("hold_gen")
+            if raw_gen is None:
+                return jsonify({"status": "FAILED", "error": "hold_gen is required for pipe teardown."}), 400
+            hold_gen = int(raw_gen)
+            res = helpers.teardown_idle_pipe(
+                channel_uuid=target_uuid,
+                hold_gen=hold_gen,
+                virtual_time=virtual_time,
+            )
+        else:
+            res = helpers.teardown_demand(
+                demand_uuid=target_uuid,
+                virtual_time=virtual_time,
+            )
+    except ValueError as err:
+        return jsonify({"status": "FAILED", "error": str(err)}), 400
     except Exception as err:
         return jsonify({"status": "FAILED", "error": str(err)}), 500
+
+    skipped_reused = bool(res.get("skipped_reused", False))
+    if not res.get("released") and not skipped_reused:
+        code = 404 if res.get("not_found") else 400
+        return jsonify({
+            "status": "FAILED",
+            "event_type": event_type,
+            "channel_uuid": target_uuid,
+            "error": res.get("error"),
+        }), code
+
+    return jsonify({
+        "status": "SUCCESS",
+        "event_type": event_type,
+        "channel_uuid": target_uuid,
+        "released": bool(res.get("released", False)),
+        "released_pipes": res.get("released_pipes", []),
+        "scheduled_holdoffs": res.get("scheduled_holdoffs", []),
+        "skipped_reused": skipped_reused,
+        "idle_power_added_w": float(res.get("idle_power_added_w", 0.0)),
+        "idle_power_removed_w": float(res.get("idle_power_removed_w", 0.0)),
+    })
