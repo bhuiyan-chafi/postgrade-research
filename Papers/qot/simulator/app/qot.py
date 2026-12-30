@@ -769,7 +769,7 @@ def quality_of_transmission(
         if not modes:
             return {
                 "is_feasible": False,
-                "blocking_reason": "path",
+                "blocking_reason": "qot",
                 "error": f"No transceiver operational mode matches requested bit rate ({bit_rate / 1e9:g} Gbps).",
             }
 
@@ -933,12 +933,12 @@ def quality_of_transmission(
         if result is None:
             return {
                 "is_feasible": False,
-                "blocking_reason": "path",
+                "blocking_reason": "qot",
                 "error": "No feasible transceiver mode satisfies transmission requirements.",
             }
 
         if not result.get("is_feasible"):
-            result["blocking_reason"] = "path"
+            result["blocking_reason"] = "qot"
 
         # logger.info(
         #     "Selected Mode: %s (%.1f Gbaud, %.1f Gbps, bw=%.2f GHz, M=%d slots / %.1f GHz), feasible=%s",
