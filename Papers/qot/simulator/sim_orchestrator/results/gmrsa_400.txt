@@ -1,0 +1,92 @@
+============================================================
+STARTING SIM: BITRATE=400G | ERLANG=1500
+============================================================
+
+total_requests=2989, successful_requests=2606, blocked_requests_qot=0, blocked_requests_spectrum=383, avg_plugs=2911.56, peak_plugs=4678, avg_power_w=64250.98, peak_power_w=104309.80, e_bit_w_per_gbps=0.210785, fsu_occupancy_pct=54.9625, fsus_per_gbps=0.085165
+
+[1000] successful_requests=885, blocked_requests_qot=0, blocked_requests_spectrum=115, blocking_probability=0.115000, ci=0.1719, avg_plugs=5115.56, peak_plugs=5472, avg_power_w=114502.66, peak_power_w=122789.60, e_bit_w_per_gbps=0.248588, fsu_occupancy_pct=69.7239, fsus_per_gbps=0.071496
+[2000] successful_requests=1745, blocked_requests_qot=0, blocked_requests_spectrum=255, blocking_probability=0.127500, ci=0.1146, avg_plugs=5417.81, peak_plugs=5944, avg_power_w=121532.86, peak_power_w=133745.60, e_bit_w_per_gbps=0.258447, fsu_occupancy_pct=69.6010, fsus_per_gbps=0.069909
+[3000] successful_requests=2626, blocked_requests_qot=0, blocked_requests_spectrum=374, blocking_probability=0.124667, ci=0.0948, avg_plugs=5662.33, peak_plugs=6336, avg_power_w=127211.92, peak_power_w=142793.60, e_bit_w_per_gbps=0.265912, fsu_occupancy_pct=69.5983, fsus_per_gbps=0.068714
+[4000] successful_requests=3501, blocked_requests_qot=0, blocked_requests_spectrum=499, blocking_probability=0.124750, ci=0.0821, avg_plugs=5834.98, peak_plugs=6520, avg_power_w=131230.30, peak_power_w=147086.40, e_bit_w_per_gbps=0.271298, fsu_occupancy_pct=69.4698, fsus_per_gbps=0.067834
+[5000] successful_requests=4331, blocked_requests_qot=0, blocked_requests_spectrum=669, blocking_probability=0.133800, ci=0.0705, avg_plugs=5987.65, peak_plugs=6718, avg_power_w=134765.29, peak_power_w=151615.40, e_bit_w_per_gbps=0.276141, fsu_occupancy_pct=69.6242, fsus_per_gbps=0.067383
+[6000] successful_requests=5176, blocked_requests_qot=0, blocked_requests_spectrum=824, blocking_probability=0.137333, ci=0.0634, avg_plugs=6125.76, peak_plugs=6886, avg_power_w=137961.39, peak_power_w=155547.40, e_bit_w_per_gbps=0.280413, fsu_occupancy_pct=69.7864, fsus_per_gbps=0.066996
+[7000] successful_requests=6081, blocked_requests_qot=0, blocked_requests_spectrum=919, blocking_probability=0.131286, ci=0.0603, avg_plugs=6205.87, peak_plugs=6886, avg_power_w=139837.50, peak_power_w=155547.40, e_bit_w_per_gbps=0.283401, fsu_occupancy_pct=69.6195, fsus_per_gbps=0.066641
+[8000] successful_requests=6935, blocked_requests_qot=0, blocked_requests_spectrum=1065, blocking_probability=0.133125, ci=0.0559, avg_plugs=6272.18, peak_plugs=6886, avg_power_w=141396.75, peak_power_w=155547.40, e_bit_w_per_gbps=0.286162, fsu_occupancy_pct=69.5944, fsus_per_gbps=0.066525
+[9000] successful_requests=7788, blocked_requests_qot=0, blocked_requests_spectrum=1212, blocking_probability=0.134667, ci=0.0524, avg_plugs=6332.99, peak_plugs=6952, avg_power_w=142815.15, peak_power_w=157168.00, e_bit_w_per_gbps=0.288297, fsu_occupancy_pct=69.6800, fsus_per_gbps=0.066437
+{
+    "bitrate": "400G",
+    "traffic_profile": "uniform",
+    "random_seed": 42,
+    "load": 1500,
+    "transient_requests": 2989,
+    "steady_requests": 9979,
+    "successful_requests": 8647,
+    "blocked_requests": 1332,
+    "blocked_due_to_qot": 0,
+    "blocked_due_to_spectrum": 1332,
+    "blocking_probability": 0.13348,
+    "bandwidth_blocking_probability": 0.13348,
+    "per_bitrate_blocking": {
+        "100G": {
+            "requests": 0,
+            "blocked": 0,
+            "blocking_probability": 0.0
+        },
+        "200G": {
+            "requests": 0,
+            "blocked": 0,
+            "blocking_probability": 0.0
+        },
+        "400G": {
+            "requests": 9979,
+            "blocked": 1332,
+            "blocking_probability": 0.13348
+        }
+    },
+    "relative_ci": 0.049991,
+    "stop_reason": "ci_threshold",
+    "execution_time_sec": 2402.412,
+    "avg_execution_time_ms": 185.257,
+    "avg_algo_time_ms": 163.592,
+    "steady_window_s": 402.88,
+    "resources_and_power": {
+        "avg_pluggables": 6387.83,
+        "peak_pluggables": 7040,
+        "total_energy_j": 58050950.78,
+        "total_data_gbit": 200357349.21,
+        "avg_power_w": 144088.61,
+        "peak_power_w": 159132.0,
+        "avg_throughput_gbps": 497308.17,
+        "energy_per_bit_w_per_gbps": 0.289737
+    },
+    "spectrum": {
+        "avg_occupied_fsus": 32988.83,
+        "avg_fsu_occupancy_pct": 69.8442,
+        "occupied_fsus_per_gbps": 0.066335
+    },
+    "gmrsa": {
+        "single_hop_groomed": 829,
+        "multi_hop_groomed": 3342,
+        "hybrid_stitched": 2996,
+        "new_big_pipe": 820,
+        "fallback": 660,
+        "optical_pipe_setups": 4616,
+        "setups_per_accepted_demand": 0.533827,
+        "idle_pipe_hits": 16452,
+        "idle_pipe_timeouts": 2933,
+        "idle_energy_pct": 1.31,
+        "total_transit_gbit": 282216602.93,
+        "avg_transit_gbps": 700491.51
+    }
+}
+
+============================================================
+STARTING SIM: BITRATE=400G | ERLANG=1300
+============================================================
+
+total_requests=2612, successful_requests=2406, blocked_requests_qot=0, blocked_requests_spectrum=206, avg_plugs=2652.44, peak_plugs=4366, avg_power_w=58517.79, peak_power_w=97354.60, e_bit_w_per_gbps=0.210465, fsu_occupancy_pct=51.3738, fsus_per_gbps=0.087271
+
+[1000] successful_requests=915, blocked_requests_qot=0, blocked_requests_spectrum=85, blocking_probability=0.085000, ci=0.2034, avg_plugs=4718.83, peak_plugs=5130, avg_power_w=105634.20, peak_power_w=115124.60, e_bit_w_per_gbps=0.248200, fsu_occupancy_pct=66.4679, fsus_per_gbps=0.073764
+[2000] successful_requests=1816, blocked_requests_qot=0, blocked_requests_spectrum=184, blocking_probability=0.092000, ci=0.1377, avg_plugs=5029.69, peak_plugs=5496, avg_power_w=112875.24, peak_power_w=123692.80, e_bit_w_per_gbps=0.259688, fsu_occupancy_pct=66.3618, fsus_per_gbps=0.072112
+[3000] successful_requests=2738, blocked_requests_qot=0, blocked_requests_spectrum=262, blocking_probability=0.087333, ci=0.1157, avg_plugs=5231.44, peak_plugs=5740, avg_power_w=117614.50, peak_power_w=129570.80, e_bit_w_per_gbps=0.266782, fsu_occupancy_pct=65.7516, fsus_per_gbps=0.070443
+[4000] successful_requests=3678, blocked_requests_qot=0, blocked_requests_spectrum=322, blocking_probability=0.080500, ci=0.1047, avg_plugs=5361.39, peak_plugs=5836, avg_power_w=120688.70, peak_power_w=131808.40, e_bit_w_per_gbps=0.271478, fsu_occupancy_pct=65.3707, fsus_per_gbps=0.069452

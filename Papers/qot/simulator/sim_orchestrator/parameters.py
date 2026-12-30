@@ -36,9 +36,9 @@ nodes = [
 # the granularity of bit-rates
 bit_rates = [100, 200, 400]
 bit_rate_percentage = {
-    "100": 50,
-    "200": 50,
-    "400": 0
+    "100": 0,
+    "200": 0,
+    "400": 100
 }
 # the simulator script will set this load across and then start simulation
 max_requests = 1000000
@@ -54,8 +54,10 @@ grooming_pipe_capacities = [400]
 enable_multi_hop = True
 enable_hybrid_stitching = True
 hold_off_mode = "adaptive"  # "none" | "fixed" | "adaptive"
-idle_hold_off = 10  # fixed timeout / initial seed before 2nd arrival (0.167 H, virtual seconds)
-cold_pair_threshold = initial_holding_time / 2  # Little's Law threshold T_cold = H/2 = 30.0 s
+# fixed timeout / initial seed before 2nd arrival (0.167 H, virtual seconds)
+idle_hold_off = 10
+# Little's Law threshold T_cold = H/2 = 30.0 s
+cold_pair_threshold = initial_holding_time / 2
 
 # Common Random Numbers (CRN) seed shared across Base, Fallback & GMRSA
 random_seed = 42
