@@ -22,10 +22,16 @@ logger = logging.getLogger("simulator.py")
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=str, default="base_case.txt")
+    parser.add_argument(
+        "--max-requests",
+        type=int,
+        default=getattr(parameters, "max_requests", None),
+    )
     args = parser.parse_args()
+    max_requests = args.max_requests
 
     logger.info(
-        "Simulation Parameters: trx=%s, erlangs=%s, nodes=%d, bit_rates=%s, bit_rate_percentage=%s, transient=%ss, holding_time=%ss, ci_threshold=%s, z=%s",
+        "Simulation Parameters: trx=%s, erlangs=%s, nodes=%d, bit_rates=%s, bit_rate_percentage=%s, transient=%ss, holding_time=%ss, ci_threshold=%s, z=%s, max_requests=%s",
         parameters.terminal_device,
         parameters.erlangs,
         len(parameters.nodes),
@@ -35,6 +41,7 @@ def main() -> None:
         parameters.initial_holding_time,
         parameters.ci_threshold,
         parameters.z,
+        max_requests,
     )
 
     output_path = init_result_file(args.output)
@@ -46,14 +53,16 @@ def main() -> None:
             stats = run_erlang_simulation(
                 erlang,
                 output_path=output_path,
+                max_requests=max_requests,
             )
             write_erlang_result(output_path, stats)
             log_cache_stats(erlang)
             rp = stats["resources_and_power"]
             sp = stats["spectrum"]
             logger.info(
-                "Erlang %s: provisioned=%d, failed=%d, blocking_prob=%.4f, ci=%s, time=%.2fs, avg=%.3fms, avg_plugs=%.2f, avg_power_w=%.2f, e_bit=%.6f, fsu_occ=%.4f%%",
+                "Erlang %s: stop=%s, provisioned=%d, failed=%d, blocking_prob=%.4f, ci=%s, time=%.2fs, avg=%.3fms, avg_plugs=%.2f, avg_power_w=%.2f, e_bit=%.6f, fsu_occ=%.4f%%",
                 erlang,
+                stats["stop_reason"],
                 stats["provisioned"],
                 stats["failed"],
                 stats["blocking_probability"],
