@@ -6,14 +6,12 @@ This document details the simulation plan.
 
 We are going to collect:
 
-1. Modern ZR and ZR+ transceivers have higher bitrate capacities using reduced number of Frequency Slot Units (FSUs).
-2. For example a `FS_Ciena_QDD-ZRP-400G` transceiver requires 3, 6, and 6 FSUs for 100G, 200G and 400G transmissions.
-3. This indicates that, with higher bandwidth we can use advanced modulation formats, such as: 8, 16, 32 and 64 QAM.
-4. But they are not feasible for transmissions like 100G because of less bandwidth. If the channels bandwidth is lower, having too many constellation point within that width creates noises and corrupts data.
-5. In this research we are going to investigate two theories:
-    - what happens when we provision exact bandwidth channels for requested bitrates  with required FSUs. For example: 100 -> 3, 200 -> 3 (we are not considering the 200G-65GBaud mode), and 400 -> 6.
-    - on the other hand what happens if we provision 100, 200->6, and 400->6? What happens if we keep some channels active (big pipes with highest bitrate) even if they are not transmitting for future requests? **Not explored currently**
-6. We are going to take notes of path blocking probabilities and power consumption studies.
+1. Modern ZR and ZR+ coherent pluggable transceivers provide discrete, vendor-fixed operational modes trading spectral efficiency against optical reach (required GSNR) and per-mode electrical power.
+2. Specifically, our `FS_Ciena_QDD-ZRP-400G` transceiver is modeled in `eqpt_config.json` with three backbone-capable modes: `100G-O-31.5` (`31.6 GBd`, QPSK, `3 FSUs`), `200G-E-60` (`60.5 GBd`, QPSK, `6 FSUs`), and `400G-E-65` (`64.6 GBd`, 16QAM, `6 FSUs`).
+   - *Exclusion of `200G-O-31.5` (`3 FSUs`, `19.7 W`):* Long-haul QPSK `200G` cannot fit in `37.5 GHz` or `50 GHz` and requires `60.5 GBd` (`75 GHz` / `6 FSUs`, `200G-E-60`). Although the datasheet lists a `3`-FSU `200G-O-31.5` (16QAM, OpenROADM FEC) mode, its `19.1 dB/12.5 GHz` ROSNR equals **`15.07 dB` in-band SNR**—`+1.60 dB` stricter (shorter reach) than even `400G-E-65` (`20.6 dB/12.5 GHz` = `13.47 dB` in-band SNR, which already fails QoT on ~70% of COST 266 pairs). Thus `200G-O-31.5` is unsuitable for European backbone reach and is excluded from the primary mode set.
+3. Symbol rate (channel bandwidth) and modulation order are independent physical knobs ($R_b \approx 2 \cdot \log_2(M) \cdot R_s$ net of FEC/pilot overhead). Increasing constellation order (from QPSK in `200G-E-60` to 16QAM in `400G-E-65` within the same `6`-FSU / `75 GHz` channel) doubles bit-rate per FSU, but shrinks minimum Euclidean constellation spacing and therefore requires higher received GSNR—shortening optical reach.
+4. On `main`, this forms the **Base** single-carrier IP-over-DWDM baseline (`100G -> 3 FSUs`, `200G -> 6 FSUs`, `400G -> 6 FSUs`), blocking immediately when QoT (reach) or contiguous spectrum fails (compared against `fallback` and `gmrsa` branches).
+5. We evaluate request and bandwidth blocking probabilities (`BP`, `BBP`, per-bitrate blocking, QoT vs. spectrum blocking), transceiver count and electrical power/energy per useful bit ($e_{\text{bit}}$), occupied FSUs and spectrum utilization ($u_{\text{Gbps}}$), and controller decision latency (`avg_algo_time_ms`).
 
 ***Maybe other ideas will pop-up during the research***
 
@@ -45,7 +43,7 @@ When the application is launched (built with docker hub and @main.py#46 executes
 
 ### QoT cache
 
-To avoid redundant GNPy computation across repeated requests, we cache [equipment-details](../eqpt_config.json) in `_EQUIPMENT_CACHE` (reducing file reads and deep-copies), device types in `DEVICE_TYPE_CACHE`, and the propagated full-band comb metrics in `_QOT_COMB_CACHE` (keyed by `(trx_type, route_distances, mode_format, starting_index % cand_m_slots)`) so repeated QoT evaluations resolve in $\mathcal{O}(1)$ time while preserving exact per-frequency GSNR. We intentionally removed `_DESIGNED_NETWORK_CACHE` because storing full designed GNPy graphs (~1–1.5 MB/route) scaled to several GB of RAM and slowed down cache-size telemetry; instead, GNPy builds and designs the network on demand only on a `_QOT_COMB_CACHE` miss (at most 5 times per route for 3/6-slot modes) and releases it immediately after propagation.
+To avoid redundant GNPy computation across repeated requests, we cache [equipment-details](../eqpt_config.json) in `_EQUIPMENT_CACHE` (reducing file reads and deep-copies), device types in `DEVICE_TYPE_CACHE`, and the propagated full-band comb metrics in `_QOT_COMB_CACHE` (keyed by `(trx_type, route_distances, mode_format, starting_index % cand_m_slots)`) so repeated QoT evaluations resolve in $\mathcal{O}(1)$ time while preserving per-frequency GSNR under a full-load homogeneous comb approximation. We intentionally removed `_DESIGNED_NETWORK_CACHE` because storing full designed GNPy graphs (~1–1.5 MB/route) scaled to several GB of RAM and slowed down cache-size telemetry; instead, GNPy builds and designs the network on demand only on a `_QOT_COMB_CACHE` miss (at most 5 times per route for 3/6-slot modes) and releases it immediately after propagation.
 
 ## Algorithms
 
@@ -83,7 +81,7 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
     - then we perform a **lazy interleaved** probe QoT + spectrum check on the distance-sorted candidates via `probe_qot_on_node_candidates()` in @qot.py (implemented as a generator yielding one candidate at a time):
         - starting from Candidate `[1]`, we probe only the requested bitrate mode; if it passes QoT, we immediately yield it to `expand_node_to_parallel_for_spectrum_check()` (saving the feasible mode's required FSUs $k$ and probe GSNR results).
         - as soon as a QoT-feasible candidate matches contiguous spectrum, we **stop immediately** so longer candidates `[i+1..N]` are never probed or added to `_QOT_COMB_CACHE`.
-        - if a candidate fails QoT, we stop strictly at that first infeasibility (returning `blocking_reason = "path"` if `0` candidates passed QoT so far, or `blocking_reason = "spectrum"` if `>= 1` earlier candidate passed QoT but failed spectrum).
+        - if a candidate fails QoT, we stop strictly at that first infeasibility (returning `blocking_reason = "qot"` if `0` candidates passed QoT so far, or `blocking_reason = "spectrum"` if `>= 1` earlier candidate passed QoT but failed spectrum).
 
         ```bash
         [routes.py]: Simulating for london->milan with 200.0Gbps
@@ -194,7 +192,7 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
 6. On `main`, QoT evaluates **only** operational modes whose `bit_rate` matches the requested bitrate (`400G -> 400G-E-65`, `200G -> 200G-E-60`, `100G -> 100G-O-31.5`). There is **no** automatic fallback to lower bitrates or multi-transceiver path splitting on `main` *(lower-bitrate multi-path fallback is isolated in the `fallback` git branch for comparison)*.
 7. Distance-sorted QoT-feasible node candidates within `shortest_hops + 1` are checked one by one via `expand_node_to_parallel_for_spectrum_check()` for a single contiguous `k` (`m_slots`) block:
     - If no QoT-feasible candidate path has `k` contiguous FSUs, the request is refused immediately with `blocking_reason = "spectrum"`.
-    - If the probe finds no QoT-feasible candidate (for example `london -> milan` at `400G`), or final QoT evaluation fails the GSNR threshold (or no mode matches the requested bitrate), the request is refused immediately with `blocking_reason = "path"`.
+    - If the probe finds no QoT-feasible candidate (for example `london -> milan` at `400G`), or final QoT evaluation fails the GSNR threshold (or no mode matches the requested bitrate), the request is refused immediately with `blocking_reason = "qot"` (QoT / reach blocking).
 8. ***QoT[not considered in this simulation]***: this is an important point that touches every scenario. We are exposing the workflow here but this is one of the core features.
 
     The algorithm computes the starting frequency and central frequency for the allocated slot block, and `create_arbitary_spectral_info()` in GNPy assumes a uniform channel count from `src->dst`. For example: to reach from A->D we have 2 intermediate nodes B, C. Since these are ROADMs, they have non-uniform number of channels propagating through their degrees. A->B can have 3 channels, B->C can have 4, C->D can have 10. But GNPy assumes uniform loading end-to-end. According to my knowledge GNPy does not provide this per link channel evaluation, so we would have to create a helper function in [qot_engine](../app/qot_engine.py) to implement it. One thing I don't understand is that, why GNPy didn't provide this? Is the GSNR variation very low that it doesn't matter at all?
@@ -208,14 +206,14 @@ The request picks up (src, dst and bitrate), e.g: (london, paris, 400) and then:
     - we will provide GNPy our starting index only. Using that starting index GNPy will create the full band comb as per current requests bandwidth, compute the central frequency and perform an end to end GSNR calculation for the single requested lightpath.
 
     ***What happens if the requested operational mode is not feasible for this transmission***?
-    - we refuse this connection immediately (no fallback on `main`) and record the blocking as `path` blocking, not `spectrum`.
+    - we refuse this connection immediately (no fallback on `main`) and record the blocking as `qot` (QoT / optical-reach) blocking, not `spectrum`.
 9. At this point we have the exact information to propagate our channel on the selected single path. Now it is time to allocate the slots from the path links, store the lightpath in the database, and update our `link_hash_map`.
 
 ##### Power Consumption
 
 From our `Routing Modulation & Spectrum Assignment (RMSA)` algorithm and integration of GNPy, we have setup a simulation where we can put network loads and find our Blocking Probability. Alongside blocking probability, we also study physical resource utilization (pluggable transceivers and spectrum) and electrical power/energy consumption across the **base** (`main`, single-carrier) and **fallback** (`fallback`, multi-carrier split) cases.
 
-> **System Boundary:** Power accounting is scoped strictly to **dynamic transceiver module power** (the load- and modulation-dependent component controlled by RMSA). Optical line-system (OLS) infrastructure — ROADMs and inline/booster/preamp EDFAs — is always-on and static (load-independent) across all compared RMSA schemes, and is therefore excluded from dynamic power comparisons.
+> **System Boundary & Client-Layer Model (IP-over-DWDM):** All nodes are modeled uniformly as **IP-over-DWDM (IPoDWDM) core routers** hosting `FS_Ciena_QDD-ZRP-400G` pluggables directly in single `400GE` router ports ($\delta_{\text{client}} = 0\text{ W}$, bidirectional symmetric demands). Dynamic optical transceiver power covers both the optical line side and the module's host-side `400GE` electrical interface; always-on static optical line-system (OLS) infrastructure (ROADMs and inline/booster/preamp EDFAs) is load-independent and excluded from dynamic power comparisons.
 
 The current configuration in @eqpt_config.json doesn't provide any field to put the power related information. Since number of transceivers and power consumption is a related study, we proceed with both of them using @qdd_zrp_400g_ciena_data_sheet.md:
 
@@ -306,21 +304,33 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
    Intermediate checkpoint log (every `1000` steady-state requests) and final per-Erlang JSON record extended with the physical resource, power, and spectrum metrics above:
 
    ```text
-   [64000] successful_requests=63621, blocked_requests_path=0, blocked_requests_spectrum=379, blocking_probability=0.005922, ci=0.1004, avg_plugs=4473.56, peak_plugs=4728, avg_power_w=83208.22, peak_power_w=87940.80, e_bit_w_per_gbps=0.372000, fsu_occupancy_pct=78.2523, fsus_per_gbps=0.110159
+   [64000] successful_requests=63621, blocked_requests_qot=0, blocked_requests_spectrum=379, blocking_probability=0.005922, ci=0.1004, avg_plugs=4473.56, peak_plugs=4728, avg_power_w=83208.22, peak_power_w=87940.80, e_bit_w_per_gbps=0.372000, fsu_occupancy_pct=78.2523, fsus_per_gbps=0.110159
    ```
 
    ```json
    {
        "bitrate": "100G",
+       "traffic_profile": "uniform",
+       "random_seed": 42,
        "load": 2250,
        "transient_requests": 4424,
        "steady_requests": 64112,
        "successful_requests": 63730,
        "blocked_requests": 382,
-       "blocked_due_to_path": 0,
+       "blocked_due_to_qot": 0,
        "blocked_due_to_spectrum": 382,
        "blocking_probability": 0.005958,
+       "bandwidth_blocking_probability": 0.005958,
+       "per_bitrate_blocking": {
+           "100G": {"requests": 64112, "blocked": 382, "blocking_probability": 0.005958},
+           "200G": {"requests": 0, "blocked": 0, "blocking_probability": 0.0},
+           "400G": {"requests": 0, "blocked": 0, "blocking_probability": 0.0}
+       },
        "relative_ci": 0.099983,
+       "stop_reason": "ci_threshold",
+       "execution_time_sec": null,
+       "avg_execution_time_ms": null,
+       "avg_algo_time_ms": null,
        "steady_window_s": 1710.40,
        "resources_and_power": {
            "avg_pluggables": 4473.70,
@@ -340,6 +350,11 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
    }
    ```
 
+4. ***Blocking Metrics for Heterogeneous Bitrates (Request BP, Bandwidth Blocking Probability `BBP`, & Per-Bitrate Fairness)***:
+
+   Alongside request blocking probability ($\text{BP} = N_{\text{blocked}} / N_{\text{steady}}$), we track **Bandwidth Blocking Probability (`BBP`)** and per-bitrate blocking for each rate class $r \in \{100, 200, 400\}\text{ Gbps}$:
+   $$\text{BBP} = \frac{\sum_{i \in \text{blocked}} B_{\text{req}, i}}{\sum_{i \in \text{steady}} B_{\text{req}, i}}, \qquad \text{BP}_{r} = \frac{N_{\text{blocked}, r}}{N_{\text{steady}, r}}$$
+
 #### Algorithm [simulation]
 
 The following command triggers the simulation:
@@ -349,14 +364,19 @@ nohup python sim_orchestrator/simulator.py --output=my_run.txt > /dev/null 2>&1 
 ```
 
 1. requests are generated configured in [simulation-parameters](parameters.py)
+   - **Traffic Profile (`traffic_profile = "uniform"` | `"gravity"`):** Under `"uniform"`, every city pair has equal probability ($P(\{u, v\}) = 1/378$). Under `"gravity"`, each of the 28 COST 266 cities receives its own metropolitan area population weight $w_i$ (in millions, from Eurostat Functional Urban Areas supplemented by UK ONS, Swiss FSO, and Serbian SORS national statistics), avoiding arbitrary flat hub weights, and unordered node pairs are sampled using **pure population gravity ($r = 0$, no distance decay)** so realistic hot-vs.-cold skew is introduced without artificially shortening average path lengths:
+     $$P(\{u, v\}) = \frac{w_u \cdot w_v}{\sum_{a < b} w_a \cdot w_b} \qquad (u \ne v)$$
+     **References:** S. De Maesschalck et al., *"Pan-European Optical Transport Networks: An Availability-based Comparison,"* *Photonic Network Communications*, vol. 5, no. 3, pp. 203–225, 2003 (doi: `10.1023/A:1023088418684`); A. Dwivedi and R. E. Wagner, *"Traffic model for USA long-distance optical network,"* in *Proc. OFC*, 2000, pp. 156–158; Eurostat FUA (plus UK ONS, Swiss FSO, and Serbian SORS).
 2. first we run a transient period mentioned in line #58
-   - once the transient phase is complete put a result like: total_requests=5000, successful_requests= 4900, blocked_requests_path=50, blocked_requests_spectrum=50
-3. after the transient period ends we start counting the blockings: path, spectrum
+   - once the transient phase is complete put a result like: total_requests=5000, successful_requests= 4900, blocked_requests_qot=50, blocked_requests_spectrum=50
+3. after the transient period ends we start counting the blockings: qot (reach), spectrum
 4. the erlang is defined, arrival rate is computed, ci and z is given and holding time is specified (but its markovian).
-5. each erlang will run until we meet the CI threshold, an intermediate result will be displayed after each 1000 requests.****
+5. **Common Random Numbers (`random_seed = 42` in `parameters.py`):** each Erlang run instantiates a dedicated local `rng = random.Random(random_seed)` and draws `duration = rng.expovariate(holding_rate)` unconditionally **before** calling `provision_lightpath()`, keeping the arrival stream strictly synchronized across `Base`, `Fallback`, and `GMRSA` under both `"uniform"` and `"gravity"` traffic profiles.
+6. **Pure controller decision latency (`avg_algo_time_ms`):** `/api/provision` times pure decision logic (`algo_time_ms`, excluding HTTP serialization and PostgreSQL commit I/O) and the simulator reports `avg_algo_time_ms` alongside wall-clock `avg_execution_time_ms`.
+7. each erlang will run until we meet the CI threshold (or `max_requests`), an intermediate result will be displayed after each 1000 requests.
 
 ```text
-[1000] successful_requests=715, blocked_requests_path=200, blocked_requests_spectrum=85, blocking_probability=0.285000, ci=0.0982
+[1000] successful_requests=715, blocked_requests_qot=200, blocked_requests_spectrum=85, blocking_probability=0.285000, ci=0.0982, avg_plugs=..., peak_plugs=..., avg_power_w=..., peak_power_w=..., e_bit_w_per_gbps=..., fsu_occupancy_pct=..., fsus_per_gbps=...
 ```
 
 #### Results Review
