@@ -5,6 +5,7 @@ import math
 import os
 import random
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
@@ -228,6 +229,63 @@ def _summarize_window(
     }
 
 
+def _build_gravity_sampler(
+    nodes: list[str],
+    node_weights: Dict[str, float],
+) -> tuple[list[tuple[str, str]], list[float]]:
+    pairs: list[tuple[str, str]] = []
+    cum_weights: list[float] = []
+    total = 0.0
+    for i in range(len(nodes)):
+        wi = float(node_weights.get(nodes[i], 1.0))
+        for j in range(i + 1, len(nodes)):
+            wj = float(node_weights.get(nodes[j], 1.0))
+            total += wi * wj
+            pairs.append((nodes[i], nodes[j]))
+            cum_weights.append(total)
+    return pairs, cum_weights
+
+
+def _sample_src_dst(
+    nodes: list[str],
+    traffic_profile: str,
+    rng: random.Random,
+    gravity_pairs: Optional[list[tuple[str, str]]] = None,
+    gravity_cum_weights: Optional[list[float]] = None,
+) -> tuple[str, str]:
+    if traffic_profile == "gravity" and gravity_pairs and gravity_cum_weights:
+        u, v = rng.choices(gravity_pairs, cum_weights=gravity_cum_weights, k=1)[0]
+        return (u, v) if rng.random() < 0.5 else (v, u)
+    src, dst = rng.sample(nodes, 2)
+    return src, dst
+
+
+def _compute_blocking_metrics(
+    steady_requests: int,
+    failed: int,
+    offered_bitrate_gbps: float,
+    blocked_bitrate_gbps: float,
+    per_bitrate_counts: Dict[str, Dict[str, int]],
+) -> tuple[float, float, Dict[str, Dict[str, Any]]]:
+    blocking_prob = round(failed / steady_requests, 6) if steady_requests > 0 else 0.0
+    bbp = (
+        round(blocked_bitrate_gbps / offered_bitrate_gbps, 6)
+        if offered_bitrate_gbps > 0.0
+        else 0.0
+    )
+    per_bitrate_blocking = {
+        k: {
+            "requests": v["requests"],
+            "blocked": v["blocked"],
+            "blocking_probability": (
+                round(v["blocked"] / v["requests"], 6) if v["requests"] > 0 else 0.0
+            ),
+        }
+        for k, v in per_bitrate_counts.items()
+    }
+    return blocking_prob, bbp, per_bitrate_blocking
+
+
 def run_erlang_simulation(
     erlang: float,
     output_path: Optional[Path] = None,
@@ -247,6 +305,19 @@ def run_erlang_simulation(
     z = float(parameters.z)
     nodes = list(parameters.nodes)
     bit_rates, weights, bitrate_label = _resolve_active_bitrates()
+    raw_seed = getattr(parameters, "random_seed", 42)
+    random_seed = int(raw_seed) if raw_seed is not None else None
+    rng = random.Random(random_seed)
+    traffic_profile = str(getattr(parameters, "traffic_profile", "uniform")).strip().lower()
+    if traffic_profile not in ("uniform", "gravity"):
+        raise ValueError(
+            f"Unsupported traffic_profile '{traffic_profile}'; expected 'uniform' or 'gravity'."
+        )
+    node_weights = dict(getattr(parameters, "node_weights", {}))
+    gravity_pairs: Optional[list[tuple[str, str]]] = None
+    gravity_cum_weights: Optional[list[float]] = None
+    if traffic_profile == "gravity":
+        gravity_pairs, gravity_cum_weights = _build_gravity_sampler(nodes, node_weights)
     min_steady_requests = int(getattr(parameters, "min_requests", 1000))
     raw_max_requests = (
         max_requests
@@ -259,6 +330,8 @@ def run_erlang_simulation(
         else None
     )
 
+    start_wall = time.perf_counter()
+    total_algo_time_ms = 0.0
     virtual_time = 0.0
     prev_time = 0.0
     active_heap: list[tuple[float, str, int, float, float, int]] = []
@@ -271,19 +344,25 @@ def run_erlang_simulation(
 
     transient_requests = 0
     transient_provisioned = 0
-    transient_blocked_path = 0
+    transient_blocked_qot = 0
     transient_blocked_spectrum = 0
     transient_done = False
     steady_requests = 0
     provisioned = 0
     failed = 0
-    blocked_due_to_path = 0
+    blocked_due_to_qot = 0
     blocked_due_to_spectrum = 0
+    offered_bitrate_gbps = 0.0
+    blocked_bitrate_gbps = 0.0
+    per_bitrate_counts: Dict[str, Dict[str, int]] = {
+        f"{int(br)}G": {"requests": 0, "blocked": 0}
+        for br in parameters.bit_rates
+    }
     rel_ci: Optional[float] = None
     stop_reason = "ci_threshold"
 
     while True:
-        arrival_time = virtual_time + random.expovariate(arrival_rate)
+        arrival_time = virtual_time + rng.expovariate(arrival_rate)
 
         while active_heap and active_heap[0][0] <= arrival_time:
             (
@@ -340,13 +419,22 @@ def run_erlang_simulation(
             if active_power_w > steady_acc["peak_power_w"]:
                 steady_acc["peak_power_w"] = active_power_w
 
-        src, dst = random.sample(nodes, 2)
+        src, dst = _sample_src_dst(
+            nodes,
+            traffic_profile,
+            rng,
+            gravity_pairs=gravity_pairs,
+            gravity_cum_weights=gravity_cum_weights,
+        )
         if len(bit_rates) == 1:
             bitrate = bit_rates[0]
         else:
-            bitrate = random.choices(bit_rates, weights=weights, k=1)[0]
+            bitrate = rng.choices(bit_rates, weights=weights, k=1)[0]
 
+        # Draw holding time unconditionally before provisioning so CRN streams stay synchronized across branches
+        duration = rng.expovariate(holding_rate)
         res = provision_lightpath(src, dst, bitrate)
+        total_algo_time_ms += float(res.get("algo_time_ms") or 0.0)
 
         if res.get("status") == "SUCCESS":
             sa = res["spectrum_assignment"]
@@ -364,7 +452,6 @@ def run_erlang_simulation(
             lp_bitrate_gbps = float(
                 (res.get("demand") or {}).get("requested_bitrate_gbps", bitrate)
             )
-            duration = random.expovariate(holding_rate)
             heapq.heappush(
                 active_heap,
                 (
@@ -395,7 +482,7 @@ def run_erlang_simulation(
             elif res.get("blocking_reason") == "spectrum":
                 transient_blocked_spectrum += 1
             else:
-                transient_blocked_path += 1
+                transient_blocked_qot += 1
             continue
 
         if not transient_done:
@@ -411,7 +498,7 @@ def run_erlang_simulation(
                 with open(output_path, "a", encoding="utf-8") as f:
                     f.write(
                         f"total_requests={transient_requests}, successful_requests={transient_provisioned}, "
-                        f"blocked_requests_path={transient_blocked_path}, blocked_requests_spectrum={transient_blocked_spectrum}, "
+                        f"blocked_requests_qot={transient_blocked_qot}, blocked_requests_spectrum={transient_blocked_spectrum}, "
                         f"avg_plugs={trans_rp['avg_pluggables']:.2f}, peak_plugs={trans_rp['peak_pluggables']}, "
                         f"avg_power_w={trans_rp['avg_power_w']:.2f}, peak_power_w={trans_rp['peak_power_w']:.2f}, "
                         f"e_bit_w_per_gbps={trans_rp['energy_per_bit_w_per_gbps']:.6f}, "
@@ -420,14 +507,21 @@ def run_erlang_simulation(
                     )
 
         steady_requests += 1
+        br_key = f"{int(bitrate)}G"
+        if br_key not in per_bitrate_counts:
+            per_bitrate_counts[br_key] = {"requests": 0, "blocked": 0}
+        offered_bitrate_gbps += float(bitrate)
+        per_bitrate_counts[br_key]["requests"] += 1
         if res.get("status") == "SUCCESS":
             provisioned += 1
         else:
             failed += 1
+            blocked_bitrate_gbps += float(bitrate)
+            per_bitrate_counts[br_key]["blocked"] += 1
             if res.get("blocking_reason") == "spectrum":
                 blocked_due_to_spectrum += 1
             else:
-                blocked_due_to_path += 1
+                blocked_due_to_qot += 1
 
         if 0 < failed < steady_requests:
             bp = failed / steady_requests
@@ -448,7 +542,7 @@ def run_erlang_simulation(
             with open(output_path, "a", encoding="utf-8") as f:
                 f.write(
                     f"[{steady_requests}] successful_requests={provisioned}, "
-                    f"blocked_requests_path={blocked_due_to_path}, "
+                    f"blocked_requests_qot={blocked_due_to_qot}, "
                     f"blocked_requests_spectrum={blocked_due_to_spectrum}, "
                     f"blocking_probability={stage_bp:.6f}, ci={ci_str}, "
                     f"avg_plugs={stage_rp['avg_pluggables']:.2f}, peak_plugs={stage_rp['peak_pluggables']}, "
@@ -471,7 +565,18 @@ def run_erlang_simulation(
             stop_reason = "ci_threshold" if ci_reached else "max_requests"
             break
 
-    blocking_prob = round(failed / steady_requests, 6) if steady_requests > 0 else 0.0
+    elapsed_raw = time.perf_counter() - start_wall
+    elapsed_sec = round(elapsed_raw, 3)
+    total_requests = transient_requests + steady_requests
+    avg_exec_ms = round((elapsed_raw * 1000.0) / total_requests, 3) if total_requests > 0 else 0.0
+    avg_algo_ms = round(total_algo_time_ms / total_requests, 3) if total_requests > 0 else 0.0
+    blocking_prob, bbp, per_bitrate_blocking = _compute_blocking_metrics(
+        steady_requests=steady_requests,
+        failed=failed,
+        offered_bitrate_gbps=offered_bitrate_gbps,
+        blocked_bitrate_gbps=blocked_bitrate_gbps,
+        per_bitrate_counts=per_bitrate_counts,
+    )
     transient_window_s = min(virtual_time, transient_duration)
     steady_window_s = max(0.0, virtual_time - transient_duration)
     transient_metrics = _summarize_window(
@@ -484,15 +589,22 @@ def run_erlang_simulation(
     return {
         "erlang": erlang,
         "bitrate_label": bitrate_label,
+        "traffic_profile": traffic_profile,
+        "random_seed": random_seed,
         "transient_requests": transient_requests,
         "steady_requests": steady_requests,
         "provisioned": provisioned,
         "failed": failed,
-        "blocked_due_to_path": blocked_due_to_path,
+        "blocked_due_to_qot": blocked_due_to_qot,
         "blocked_due_to_spectrum": blocked_due_to_spectrum,
         "blocking_probability": blocking_prob,
+        "bandwidth_blocking_probability": bbp,
+        "per_bitrate_blocking": per_bitrate_blocking,
         "relative_ci": round(rel_ci, 6) if rel_ci is not None else None,
         "stop_reason": stop_reason,
+        "execution_time_sec": elapsed_sec,
+        "avg_execution_time_ms": avg_exec_ms,
+        "avg_algo_time_ms": avg_algo_ms,
         "steady_window_s": steady_metrics["window_s"],
         "resources_and_power": steady_metrics["resources_and_power"],
         "spectrum": steady_metrics["spectrum"],
@@ -520,16 +632,23 @@ def write_erlang_result(output_path: Path, stats: Dict[str, Any]) -> None:
     bitrate_label = stats.get("bitrate_label") or _resolve_active_bitrates()[2]
     record = {
         "bitrate": bitrate_label,
+        "traffic_profile": stats["traffic_profile"],
+        "random_seed": stats["random_seed"],
         "load": stats["erlang"],
         "transient_requests": stats["transient_requests"],
         "steady_requests": stats["steady_requests"],
         "successful_requests": stats["provisioned"],
         "blocked_requests": stats["failed"],
-        "blocked_due_to_path": stats["blocked_due_to_path"],
+        "blocked_due_to_qot": stats["blocked_due_to_qot"],
         "blocked_due_to_spectrum": stats["blocked_due_to_spectrum"],
         "blocking_probability": stats["blocking_probability"],
+        "bandwidth_blocking_probability": stats["bandwidth_blocking_probability"],
+        "per_bitrate_blocking": stats["per_bitrate_blocking"],
         "relative_ci": stats["relative_ci"],
         "stop_reason": stats["stop_reason"],
+        "execution_time_sec": stats["execution_time_sec"],
+        "avg_execution_time_ms": stats["avg_execution_time_ms"],
+        "avg_algo_time_ms": stats["avg_algo_time_ms"],
         "steady_window_s": stats["steady_window_s"],
         "resources_and_power": stats["resources_and_power"],
         "spectrum": stats["spectrum"],

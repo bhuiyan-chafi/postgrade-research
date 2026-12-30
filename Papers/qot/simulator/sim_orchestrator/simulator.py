@@ -31,12 +31,14 @@ def main() -> None:
     max_requests = args.max_requests
 
     logger.info(
-        "Simulation Parameters: trx=%s, erlangs=%s, nodes=%d, bit_rates=%s, bit_rate_percentage=%s, transient=%ss, holding_time=%ss, ci_threshold=%s, z=%s, max_requests=%s",
+        "Simulation Parameters: trx=%s, erlangs=%s, nodes=%d, bit_rates=%s, bit_rate_percentage=%s, traffic_profile=%s, random_seed=%s, transient=%ss, holding_time=%ss, ci_threshold=%s, z=%s, max_requests=%s",
         parameters.terminal_device,
         parameters.erlangs,
         len(parameters.nodes),
         parameters.bit_rates,
         parameters.bit_rate_percentage,
+        getattr(parameters, "traffic_profile", "uniform"),
+        getattr(parameters, "random_seed", 42),
         parameters.transient_phase_duration,
         parameters.initial_holding_time,
         parameters.ci_threshold,
@@ -60,13 +62,17 @@ def main() -> None:
             rp = stats["resources_and_power"]
             sp = stats["spectrum"]
             logger.info(
-                "Erlang %s: stop=%s, provisioned=%d, failed=%d, blocking_prob=%.4f, ci=%s, avg_plugs=%.2f, avg_power_w=%.2f, e_bit=%.6f, fsu_occ=%.4f%%",
+                "Erlang %s: stop=%s, provisioned=%d, failed=%d, blocking_prob=%.4f, bbp=%.4f, ci=%s, time=%.2fs, avg=%.3fms, algo_avg=%.3fms, avg_plugs=%.2f, avg_power_w=%.2f, e_bit=%.6f, fsu_occ=%.4f%%",
                 erlang,
                 stats["stop_reason"],
                 stats["provisioned"],
                 stats["failed"],
                 stats["blocking_probability"],
+                stats["bandwidth_blocking_probability"],
                 stats["relative_ci"],
+                stats["execution_time_sec"],
+                stats["avg_execution_time_ms"],
+                stats["avg_algo_time_ms"],
                 rp["avg_pluggables"],
                 rp["avg_power_w"],
                 rp["energy_per_bit_w_per_gbps"],
