@@ -63,7 +63,7 @@ cold_pair_threshold = initial_holding_time / 2
 random_seed = 42
 
 # Traffic distribution profile: "uniform" (all weights = 1.0) | "gravity" (COST 266 metro population weights)
-traffic_profile = "uniform"
+traffic_profile = "gravity"
 
 # Metropolitan area population weights (millions) for the 28 COST 266 BT cities (Eurostat FUA / national stats)
 node_weights = {
