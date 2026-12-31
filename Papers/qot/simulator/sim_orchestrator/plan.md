@@ -96,7 +96,7 @@ Everything seems like happy and very creative but there are very sad news also:
 - 100G channel only requires 3 FSUs while 200 and 400 both takes 6 FSUs. Creating pipes with 100G is not worthy at all because it is the lowest bitrate, and creating 200 crates trade-off. For example 2 channels of 100G takes 6 FSUs and 4x TRXs. With grooming we will use the same number of FSUs but we will reduce 2x TRXs. So, what am I going to sacrifice? Optical resource or money? Well, we can decide on which condition to what! ***Another study that will lead us to another paper, so lets not go that direction***.
 - The most beneficial seems right now is setting up a highest bitrate channel but that sends us back with the QoT issue.
 
-But the research indeed is fun, isn't it? Here is what I was thinking:
+But the research indeed is fun, isn't it? Here is what I was thinking: `Rename/frame GMRSA as IPoDWDM Multilayer Grooming & Opportunistic Router-Layer Regeneration (OEO Chaining) rather than "pure grooming`.
 
 - Suppose `(A, B, 400)` and `(B, C, 400)` pipes are running (both short segments are QoT-feasible at `400G`, which is why they are running).
 - The controller receives a new request `A->C: 400G`, which is **not** end-to-end QoT-feasible at `400G`.
@@ -109,6 +109,7 @@ But the research indeed is fun, isn't it? Here is what I was thinking:
   - **Matrix-reduction check-before-commit for bridged segments:** Every missing bridge segment `(B, C)` runs through our existing **bitwise matrix reduction + least-loaded fiber ordering + lazy QoT** pipeline (`probe_qot_on_node_candidates_for_mode()` + `expand_node_to_parallel_for_spectrum_check()` with temporary `staged_bitmaps`), restricted to eligible big-pipe capacities (`pipe_cap >= B_req`). Nothing is assigned to the DB or `link_hash_map` during the check (and `staged_bitmaps` prevents slot collisions across multiple gaps). Only if **all** missing segments pass both QoT and spectrum check (and total logical segments stay within the physical shortest-path hop count) do we commit the new pipe(s) and attach the `demand_uuid`; otherwise `staged_bitmaps` is discarded with zero side effects.
 
 - **Dynamic Configuration (No Hard-Coded Pipe Capacity):** Instead of hard-coding `400G` inside GMRSA, we configure eligible big-pipe capacities and hold-off knobs in `sim_orchestrator/parameters.py`:
+
   ```python
   grooming_pipe_capacities = [400]               # e.g. [400] now; [400, 800] for future 800G studies
   enable_multi_hop = True                        # Step 2 toggle (True for main combined GMRSA; optional ablation/debug)
@@ -120,6 +121,7 @@ But the research indeed is fun, isn't it? Here is what I was thinking:
   traffic_profile = "uniform"                    # "uniform" (w_i = 1) | "gravity" (COST 266 per-city population weights)
   node_weights = { ... }                         # per-city metropolitan population weights (millions) for "gravity" mode
   ```
+
   - **Traffic Profile (`uniform` vs. `gravity`) & Weight-Selection Rationale:**
     - Under `"uniform"`, every city pair has equal probability (`w_i = 1`, $P(u, v) = 1/378$).
     - Under `"gravity"`, we avoid picking an arbitrary binary "busy vs. non-busy" list or assigning a flat weight (like `4.0`) to all hub cities. Instead, **each of the 28 COST 266 cities receives its own individual weight $w_i$** taken directly from published metropolitan area populations (in millions, from Eurostat Functional Urban Areas plus UK ONS, Swiss FSO, and Serbian SORS national statistics; only relative ratios matter after normalization), and unordered node pairs are sampled exactly proportionally to:
@@ -367,7 +369,7 @@ The datasheet @qdd_zrp_400g_ciena_data_sheet.md provides per-module maximum powe
    **GMRSA Accounting Rules (Anti-Double-Counting & Idle Waste):**
 
    | Event / Provisioning Mode | Physical Delta in $O(t)$ (`plugs`, `power_w`, `occupied_fsus`) | Client Throughput Delta in $D(t)$ (`bitrate_gbps`) |
-   |---|---|---|
+   | --- | --- | --- |
    | **Step 1 / 2:** Pure single-hop or multi-hop grooming | `+0` (reusing existing pipe(s); cancels idle state if pipe was held) | `+B_req` (counted once end-to-end) |
    | **Step 3:** Hybrid partial stitching | Only newly opened bridge pipe(s) (`+0` for reused pipe(s)) | `+B_req` (counted once end-to-end) |
    | **Step 4:** New direct big-pipe (e.g. `100G` in `400G`) | `+2 plugs, +45.4 W, +6·h FSUs` | `+B_req` (e.g. `+100 Gbps`) |
