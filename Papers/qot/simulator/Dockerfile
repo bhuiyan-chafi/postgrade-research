@@ -15,11 +15,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Install GNPy directly from the local cloned repo (official editable install)
+# Install GNPy directly from the local copy (editable install)
 COPY gnpy/oopt-gnpy /app/gnpy/oopt-gnpy
-RUN git config --global --add safe.directory /app/gnpy/oopt-gnpy \
-    && cd /app/gnpy/oopt-gnpy \
-    && pip install --no-cache-dir --editable . \
+RUN cd /app/gnpy/oopt-gnpy \
+    && PBR_VERSION=2.14.3.dev37 pip install --no-cache-dir --editable . \
     && python -c "import gnpy; from gnpy.tools.json_io import load_equipments_and_configs; from gnpy.topology.request import propagate_and_optimize_mode; print('GNPy installed OK')"
 
 COPY . .
