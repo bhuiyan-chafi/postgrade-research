@@ -1,0 +1,117 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage[left=0.75in, right=0.75in, top=0.75in, bottom=0.75in]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[colorlinks=true, linkcolor=black, citecolor=blue, urlcolor=blue]{hyperref}
+% --- ADDED FOR MINIMAL SPACING ---
+% Removes paragraph indentation and adds clean spacing between paragraphs
+\usepackage{parskip}
+
+% Tweaks section headers to have minimal spacing above/below them
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{8pt}{5pt}
+\titlespacing*{\subsection}{0pt}{4pt}{2pt}
+\titlespacing*{\subsubsection}{0pt}{3pt}{1pt}
+
+% Drops the default massive white space above the main document title
+\usepackage{titling}
+\setlength{\droptitle}{-4em}
+% ---------------------------------
+
+% Minimal monochrome code listings for JSON/Python parameter blocks
+\usepackage{listings}
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    columns=fullflexible,
+    frame=none,
+    aboveskip=4pt,
+    belowskip=4pt,
+    xleftmargin=1.5em
+}
+
+\title{\large Grooming, Routing, Modulation and Spectrum Assignment (G+MRSA)}
+\author{\small Produced by: A. C. Bhuiyan}
+
+\begin{document}
+\maketitle
+
+\section{ICTON Paper 2026}
+In our ICTON paper we proposed a path computation approach that considers both parallel links and current spectrum status in each link (fiber). We also proposed several path selection choices, such as: first-fit, random-fit and spectrum-check. The results showed that Shortest Path Spectrum Check (\texttt{SPSC}) with first-fit spectrum assignment was better than other choices. But the algorithm of \texttt{SPSC} had two major problems:
+\begin{enumerate}
+    \item SPSC with parallel links introduces exponential time complexities. If the network is complex and contains many parallel links, the controller spends a significant amount of time to discover all the path combinations and available spectrum. But this issue doesn't exist if we choose first-fit or random-fit, because we are not exploring each and every parallel links in the path.
+    \item The second issue was selecting a link with least number of available slots which we denoted as \texttt{bottleneck} slots.
+\end{enumerate}
+
+For example in a topology like below:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figures/topology_hops_parallels.pdf}
+    \caption{Example Topology}
+    \label{fig:topology_hops_parallels}
+\end{figure}
+we have \texttt{3x} candidate paths ([(1,2,3,4) or (5,6,7,8) or (9,10,11,12)]) from $A\rightarrow B$. Also, each pair of nodes contains 3x parallel links. According to our \texttt{SPSC} scheme we have to explore $CP \cdot P^H=3\times 3^5=3\times 243=729$ combinations where $CP$ is the number of candidate paths, $P, H$ are number of parallel links and hops. Then we have to check each link's current bitmap to find out which link has the lowest number of Frequency Slots Units (FSUs) available. But forming $729$ combinations and performing bitmap intersections for each of these combinations takes a significant computation time. \textbf{In our journal simulation I found some request in the pan-european topology that exceeded 30 seconds.} And that caused the \texttt{REST-API} request \texttt{timeout-error.} Yes, we can extend the timeout limit to 60 seconds but a request that runs so long is never secure and computationally efficient. \textbf{And when the network is loaded with requests that needs to travel very far, this becomes a common scenario.}
+
+Another problem of this exponential growth is that, we have to keep these combinations along with their cached bitmap in Random Access Memory (RAM). These data sometimes exceeds Gigabytes of memory which at some point crashes the controller. And controllers like TeraFlowSDN which already consumes a lot of memory, \texttt{SPSC} is not a feasible choice.
+
+The main intention of \texttt{SPSC} was to find the best path with most available FSUs (least bottleneck). But does this bottleneck slots guarantee that our request can find its required FSUs within these slots? No! It is not always true. Consider this situation below:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figures/bottleneck_proof.pdf}
+    \caption{SPSC with highest number of available slots}
+    \label{fig:bottleneck_proof}
+\end{figure}
+
+where we choose the first path that has highest number of available FSUs. If our request is $A\rightarrow B$ with $3$ FSUs, that request will be rejected and the cause will be required (because our final selection was the first path) FSUs not found. But another parallel path with less number of FSUs ($3^{rd}$) could have established our channel. This two problems together opened a new scope for improvement in our path computation, also choosing a better name than \texttt{SPSC}. Let us give it a common algorithmic name \texttt{Sapectrum Assignment \& Routing} (SA+R or SAR). The new path computation completes in 5 steps:
+
+\begin{enumerate}
+    \item compute all candidate paths within N hops
+    \item sort them by distance first and then hops (paths with same distance gets sorted by hop)
+    \item perform QoT for each candidate path
+    \item select each candidate (QoT passed) sequentially and perform SA+R
+    \item if a path found within the process with required slots then terminate the process immediately and send for spectrum assignment
+\end{enumerate}
+
+In the \texttt{SA+R} phase, we perform the following operation:
+
+\begin{enumerate}
+    \item bitwise matrix reduction
+    \item least loaded row ordering
+    \item linear column verification
+\end{enumerate}
+
+Consider the simple example below:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/matrix_reduction_operation.pdf}
+    \caption{Bitwise matrix reduction example}
+    \label{fig:matrix_reduction_operation}
+\end{figure}
+
+\begin{enumerate}
+    \item First, we will perform column wise \texttt{OR} (1 operation)
+    \item Second, we will perform across column \text{AND} (1 operation)
+    \item Finally, we will create a set of required FSUs (indexing starts at 0). Then each set will be searched inside every single fibers applying first-fit ($P\cdot H$ operations). Since the fibers are already sorted (least row ordering), we always pick the fiber that is mostly free.
+\end{enumerate}
+
+This operation reduces the time complexity from $\mathcal{O}(CP\cdot P^H) \rightarrow \mathcal{O}(CP\cdot P \cdot H)$ (given this complexity the creation of FSU set and search is negligible). This solves our old \texttt{SPSC} exponential complexity to a linear one. As the network grows bigger the complexity increases linearly rather than exponentially. \textbf{But we are also performing a sequential check of the FSU sets in each fiber, isn't it costly?}. This is:
+
+\begin{enumerate}
+    \item not costly too much costly. If the network is empty and we have a large set of FSUs. We will find a match at the very beginning of our search.
+    \item if the network is busy, our FSU set is also small and we perform small number of comparisons
+\end{enumerate}
+
+This new \texttt{SA+R} matrix reduction based approach improvement overall execution time and Blocking Probability.
+\end{document}
