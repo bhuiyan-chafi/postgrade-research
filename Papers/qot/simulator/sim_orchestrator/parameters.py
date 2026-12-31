@@ -36,9 +36,9 @@ nodes = [
 # the granularity of bit-rates
 bit_rates = [100, 200, 400]
 bit_rate_percentage = {
-    "100": 50,
-    "200": 50,
-    "400": 0
+    "100": 0,
+    "200": 0,
+    "400": 100
 }
 # the simulator script will set this load across and then start simulation
 max_requests = 1000000
@@ -53,7 +53,7 @@ erlangs = [1500, 1300, 1100, 900, 700, 500]
 random_seed = 42
 
 # Traffic distribution profile: "uniform" (all weights = 1.0) | "gravity" (COST 266 metro population weights)
-traffic_profile = "uniform"
+traffic_profile = "gravity"
 
 # Metropolitan area population weights (millions) for the 28 COST 266 BT cities (Eurostat FUA / national stats)
 node_weights = {
