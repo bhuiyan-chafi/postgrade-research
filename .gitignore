@@ -13,3 +13,4 @@ UniPi/
 Papers/qot/simulator/branch_base_tasks/
 Papers/qot/simulator/sim_orchestrator/results/
 Papers/qot/simulator/tasks/
+__pycache__/
