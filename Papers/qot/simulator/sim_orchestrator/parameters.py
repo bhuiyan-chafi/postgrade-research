@@ -41,7 +41,7 @@ bit_rate_percentage = {
     "400": 100
 }
 # the simulator script will set this load across and then start simulation
-max_requests = 1000000
+max_requests = 500000
 transient_phase_duration = 120  # seconds
 initial_holding_time = 60  # seconds
 ci_threshold = 0.05  # 5% relative CI threshold
